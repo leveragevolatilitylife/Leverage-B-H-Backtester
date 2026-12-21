@@ -246,6 +246,47 @@ tbody tr:hover td{background:var(--bg-panel-hover)}
       <p class="hint" style="margin:10px 0 0">時間加權年化不受外部投入影響，用來比較策略本身；資金加權年化（IRR）把每次外部付息當成投入，是你實際拿到的報酬率。「淨增值」＝期末淨值 − 初始資金 − 外部付息。</p>
     </div>
 
+    <style>
+    .stin{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:end;margin-bottom:14px}
+    @media(max-width:900px){.stin{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .stk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-bottom:12px}
+    @media(max-width:700px){.stk{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .heat td{text-align:center;font-size:12px;padding:7px 4px;border:1px solid var(--bg)}
+    .heat th{text-align:center}
+    .heat td:first-child{text-align:right;color:var(--text-tertiary);font-family:var(--mono)}
+    .h-ok{background:#121a22}.h-warn{background:rgba(var(--accent-rgb),.28)}.h-call{background:rgba(232,104,94,.38)}.h-wipe{background:#8f2f29;color:#fff}.h-me{outline:2px solid var(--accent);outline-offset:-2px}
+    .keys{display:flex;gap:14px;flex-wrap:wrap;font:11.5px var(--mono);color:var(--text-secondary);margin:8px 0 0}
+    .keys i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-2px}
+    .verdict{font-size:14px;color:var(--text-secondary);margin:0 0 12px}
+    .verdict b{color:var(--text-primary)}
+    </style>
+    <div class="card" id="stress">
+      <h2>壓力測試</h2>
+      <p class="sub">把標的下跌、融資貨幣升值、利率上升同時套在一個持倉上，看淨值剩多少、會不會被追繳，以及要補多少錢。</p>
+      <div class="stin">
+        <div class="f"><label for="sDrop">標的跌幅 %</label><input type="number" id="sDrop" step="1" value="30"></div>
+        <div class="f" id="sFxBox"><label for="sFx">融資貨幣升值 %</label><input type="number" id="sFx" step="1" value="10"></div>
+        <div class="f"><label for="sRate">利率上升（百分點）</label><input type="number" id="sRate" step="0.25" value="2"></div>
+        <div class="f"><label for="sMonths">衝擊持續（月）</label><input type="number" id="sMonths" step="1" min="0" value="12"></div>
+        <div class="f"><span class="lbl">起點持倉</span><div class="seg" id="sFromSeg"><button data-f="target">目標槓桿</button><button data-f="last">回測最後一天</button></div></div>
+      </div>
+      <p class="verdict" id="sVerdict"></p>
+      <div class="stk" id="sKpis"></div>
+      <div class="grid2" style="gap:18px">
+        <div>
+          <h3 style="font:600 14px var(--sans);color:var(--heading);margin:4px 0 4px" id="hTitle">衝擊組合</h3>
+          <p class="hint" style="margin:0 0 8px" id="hSub"></p>
+          <div class="scroll"><table class="heat" id="tHeat"></table></div>
+          <div class="keys"><span><i class="h-ok"></i>安全</span><span><i class="h-warn"></i>超出再平衡區間</span><span><i class="h-call"></i>追繳／強制減碼</span><span><i class="h-wipe"></i>淨值歸零</span></div>
+        </div>
+        <div>
+          <h3 style="font:600 14px var(--sans);color:var(--heading);margin:4px 0 4px">歷史事件重演</h3>
+          <p class="hint" style="margin:0 0 8px">用目前所有設定，從事件開始日以目標槓桿進場，跑到事件結束日。只列出這個標的有資料的事件。</p>
+          <div class="scroll"><table id="tHist"></table></div>
+        </div>
+      </div>
+    </div>
+
     <div class="grid2">
       <div class="card">
         <h2>槓桿倍數敏感度</h2>
@@ -309,6 +350,12 @@ details[open] summary::before{content:'− '}
         <li><b>美股：</b>SPY（1995 起）、QQQ（2003 起）為收盤價，不含息。</li>
         <li><b>Strategic Tail Risk：</b>multi_strategy_data.xlsx 的 1 倍日報酬，使用台股交易日曆，美股獨有的交易日沒有計入。</li>
         <li><b>匯率與利率：</b>Forex_Historical_Data.xlsx 的 USD/JPY、CHF/USD、USD/TWD 與 BOJ、SNB 利率；美元基準利率為 FOMC 目標利率（2015-12 起取自輪動回測工作台的 fed_rates.json，之前為手動整理），決議次日生效。</li>
+      </ul>
+      <h3>壓力測試</h3>
+      <ul>
+        <li><b>情境衝擊：</b>從起點持倉（目標槓桿或回測最後一天的實際狀態）瞬間套用：持股市值 ×（1−跌幅）、外幣借款 ×（1＋升值幅度），再加上衝擊期間以「目前利率＋利率上升」累計、不付息併入借款的利息。期間內不再平衡、沒有股利、沒有其他價格變動。</li>
+        <li><b>追繳判斷：</b>台股看維持率＝市值÷借款，低於追繳線即追繳；美股看權益比＝（市值−借款）÷市值，低於維持保證金即被強制減碼。「補現金」是把槓桿調回目標所需的錢，「最多再跌」是在同樣的匯率與利率衝擊下，標的還能再跌多少才觸發追繳。</li>
+        <li><b>歷史事件：</b>日期為事件前高與低點的大約日期，實際峰谷依標的不同。</li>
       </ul>
       <h3>沒有算進去的</h3>
       <ul>

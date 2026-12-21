@@ -24,7 +24,7 @@ const kindOf = a => a === 'TAIL' ? 'TAIL' : (a === '2330' || a === '2546') ? 'TW
 
 let data = null;
 const st = { asset: '00713', ccy: 'CHF', report: 'native', scale: 'log', start: null, end: null };
-const fields = ['intMode', 'intCycle', 'rateMode', 'lev', 'reb', 'bandA', 'bandB', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
+const fields = ['sDrop', 'sFx', 'sRate', 'sMonths', 'intMode', 'intCycle', 'rateMode', 'lev', 'reb', 'bandA', 'bandB', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
 
 const isTW = () => data.assets[st.asset].ccy === 'TWD';
 
@@ -190,6 +190,9 @@ function compute() {
       rws.map(r => `<tr class="${r.me ? 'me' : ''}"><td>${r.nm}</td><td>${esc(rbName(r.rb))}</td><td>${pct(r.mm.cagr)}</td><td>${pct(r.irr)}</td><td class="neg">${pct(r.mm.mdd)}</td><td>${num(r.mm.sharpe)}</td><td>${money(r.fin)}</td><td>${r.ext > 0 ? money(r.ext) : '—'}</td><td>${money(r.fin - r.cap - r.ext)}</td><td>${money(r.int)}</td><td>${isFinite(r.lev) ? r.lev.toFixed(2) + 'x' : '—'}</td><td>${r.calls}</td></tr>`).join('') + '</tbody>';
   }
 
+  // 壓力測試
+  stress(p, o, tw);
+
   // 淨值圖
   const idx = sample(n), labels = idx.map(k => ymd(o.days[k]));
   const sets = [{ label: '1x 不借款', data: idx.map(k => o.bh[k]), borderColor: COLORS.bh, borderWidth: 1.3 }];
@@ -264,6 +267,88 @@ function compute() {
     tip: c => c.dataset.yAxisID === 'y2' ? ` 借款利率：${c.parsed.y.toFixed(2)}%` : ` ${c.dataset.label}：${money(c.parsed.y)}` });
   $('events').innerHTML = o.events.length ? o.events.map(e => `<div><b>${ymd(e.day)}</b>${esc(e.note)}</div>`).join('') : '<div>這段期間沒有觸發追繳或強制減碼。</div>';
 }
+
+
+/* ---------- 壓力測試 ---------- */
+const EVENTS = [
+  ['網路泡沫', '2000-03-24', '2002-10-09'], ['金融海嘯', '2007-10-09', '2009-03-09'], ['瑞郎脫鉤', '2015-01-14', '2015-02-13'],
+  ['2015 全球股災', '2015-04-27', '2015-08-24'], ['2018 Q4 修正', '2018-09-20', '2018-12-24'], ['COVID 崩跌', '2020-02-19', '2020-03-23'],
+  ['2022 升息熊市', '2022-01-03', '2022-10-14'], ['日圓套利平倉', '2024-07-10', '2024-08-05'], ['2025 關稅衝擊', '2025-02-19', '2025-04-08'],
+];
+function shock(st0, s, f, dr, months, p, tw) {
+  const A1 = st0.A * (1 - s / 100);
+  const D1 = st0.D * (1 + f / 100) * (1 + Math.max(0, st0.r + dr) / 100 * months / 12);
+  const E1 = A1 - D1, L = p.lev, sc = p.sellCost / 100;
+  const mrPct = D1 > 0 ? A1 / D1 * 100 : Infinity, eqPct = A1 > 0 ? E1 / A1 * 100 : -Infinity;
+  const call = tw ? mrPct < p.callMR : eqPct < p.mm;
+  const lev = E1 > 0 ? A1 / E1 : Infinity;
+  const warnLev = p.reb === 'band' ? p.bandHi : L * 1.1;
+  const status = E1 <= 0 ? 'wipe' : call ? 'call' : lev > warnLev + 1e-9 ? 'warn' : 'ok';
+  // 在同樣的匯率／利率衝擊下，標的累計跌到多少會追繳
+  const Dfx = st0.D * (1 + f / 100) * (1 + Math.max(0, st0.r + dr) / 100 * months / 12);
+  const sCall = tw ? 1 - p.callMR / 100 * Dfx / st0.A : 1 - Dfx / ((1 - p.mm / 100) * st0.A);
+  const cash = E1 > 0 ? Math.max(0, A1 / L - E1) : D1 - A1 + A1 / L;
+  const sell = E1 > 0 && lev > L ? (A1 - L * E1) / (1 - L * sc) : 0;
+  return { A1, D1, E1, mrPct, eqPct, lev, status, sCall, cash, sell, chg: E1 / st0.E - 1 };
+}
+function stress(p, o, tw) {
+  const n = o.n, fxLoan = !tw && p.loanCcy !== 'USD';
+  $('sFxBox').classList.toggle('hide', !fxLoan);
+  setSeg('sFromSeg', 'f', st.sFrom || 'target');
+  const rNow = o.rate[n - 1];
+  let st0;
+  if ((st.sFrom || 'target') === 'last' && o.eq[n - 1] > 0) st0 = { A: o.A[n - 1], D: o.D[n - 1], E: o.eq[n - 1], r: rNow };
+  else { const E0 = p.capital; st0 = { A: E0 * p.lev, D: E0 * (p.lev - 1), E: E0, r: rNow }; }
+  const s = +$('sDrop').value || 0, f = fxLoan ? (+$('sFx').value || 0) : 0, dr = +$('sRate').value || 0, mo = +$('sMonths').value || 0;
+  const R = shock(st0, s, f, dr, mo, p, tw);
+  const ccy = o.ccy === 'TWD' ? '台幣' : '美元', loanName = tw ? '質押' : CCY_NAME[p.loanCcy] + '融資';
+  const startLev = st0.A / st0.E;
+  const word = { ok: '仍在安全範圍', warn: '槓桿已超出再平衡區間，需要調整', call: tw ? '跌破追繳線，會被追繳' : '低於維持保證金，會被強制減碼', wipe: '淨值歸零' }[R.status];
+  const parts = [`標的跌 ${s}%`]; if (fxLoan) parts.push(`${CCY_NAME[p.loanCcy]}升值 ${f}%`); if (dr || mo) parts.push(`利率 ${rNow.toFixed(2)}% ${dr >= 0 ? '+' : '−'}${Math.abs(dr)} 個百分點持續 ${mo} 個月`);
+  $('sVerdict').innerHTML = `從 <b>${startLev.toFixed(2)}x</b> 的${loanName}持倉出發，${esc(parts.join('、'))}：淨值 <b class="${R.chg < 0 ? 'neg' : ''}">${pct(R.chg)}</b>，<b>${word}</b>。${R.status !== 'wipe' ? `同樣的匯率與利率條件下，標的累計跌 <b>${pct(R.sCall, 0)}</b> 就會${tw ? '追繳' : '被強制減碼'}。` : ''}`;
+  const kp = [
+    { k: `衝擊後淨值（${ccy}）`, v: money(R.E1), c: `原本 ${money(st0.E)}`, neg: R.E1 < st0.E },
+    tw ? { k: '衝擊後維持率', v: isFinite(R.mrPct) ? R.mrPct.toFixed(0) + '%' : '—', c: `追繳線 ${p.callMR}%`, neg: R.mrPct < p.callMR + 20 }
+       : { k: '衝擊後權益比', v: isFinite(R.eqPct) ? R.eqPct.toFixed(1) + '%' : '—', c: `維持保證金 ${p.mm}%`, neg: R.eqPct < p.mm + 5 },
+    { k: '衝擊後槓桿', v: isFinite(R.lev) ? R.lev.toFixed(2) + 'x' : '—', c: `目標 ${p.lev.toFixed(2)}x`, neg: R.status !== 'ok' },
+    { k: '回到目標槓桿需要', v: money(R.cash), c: R.sell > 0 ? `或賣股 ${money(R.sell)}` : '不需調整', neg: R.cash > 0 },
+  ];
+  $('sKpis').innerHTML = kp.map(x => `<div class="kpi"><div class="k">${x.k}</div><div class="v${x.neg ? ' neg' : ''}">${x.v}</div><div class="c">${x.c}</div></div>`).join('');
+
+  // 熱圖：標的跌幅 × 匯率（外幣借款）或 利率（台幣／美元借款）
+  const drops = [0, 10, 20, 30, 40, 50, 60];
+  const cols = fxLoan ? [-10, 0, 5, 10, 15, 20, 30] : [0, 1, 2, 3, 4, 6];
+  $('hTitle').textContent = fxLoan ? `標的跌幅 × ${CCY_NAME[p.loanCcy]}升值` : '標的跌幅 × 利率上升';
+  $('hSub').textContent = fxLoan ? `格內為淨值變化；利率條件同上（+${dr} 個百分點、${mo} 個月）。負的升值＝${CCY_NAME[p.loanCcy]}貶值。` : `格內為淨值變化；利率上升持續 ${mo} 個月。`;
+  const head = `<thead><tr><th>跌幅＼${fxLoan ? '升值' : '利率'}</th>${cols.map(c => `<th>${fxLoan ? (c > 0 ? '+' : '') + c + '%' : '+' + c}</th>`).join('')}</tr></thead>`;
+  $('tHeat').innerHTML = head + '<tbody>' + drops.map(d => `<tr><td>−${d}%</td>${cols.map(c => {
+    const x = fxLoan ? shock(st0, d, c, dr, mo, p, tw) : shock(st0, d, 0, c, mo, p, tw);
+    const me = d === s && (fxLoan ? c === f : c === dr);
+    return `<td class="h-${x.status}${me ? ' h-me' : ''}" title="槓桿 ${isFinite(x.lev) ? x.lev.toFixed(2) + 'x' : '—'}">${x.E1 <= 0 ? '歸零' : pct(x.chg, 0)}</td>`;
+  }).join('')}</tr>`).join('') + '</tbody>';
+
+  // 歷史事件重演（含資料期間最大回撤）
+  const a = data.assets[st.asset], first = a.d[0], last = a.d[a.d.length - 1];
+  const ev = EVENTS.map(([nm, s0, e0]) => [nm, toDay(s0), toDay(e0)]).filter(([, s0, e0]) => s0 >= first && e0 <= last);
+  { // 1x 序列的最大回撤期間
+    const full = E.run(data, params({ start: first, end: last, lev: 1 }));
+    let pk = 0, best = 0, bs = 0, be = 0;
+    for (let k = 1; k < full.n; k++) { if (full.bh[k] > full.bh[pk]) pk = k; const dd = full.bh[k] / full.bh[pk] - 1; if (dd < best) { best = dd; bs = pk; be = k; } }
+    if (be > bs + 1) ev.push(['資料期間最大回撤', full.days[bs], full.days[be]]);
+  }
+  const rows = ev.map(([nm, s0, e0]) => {
+    let oo; try { oo = E.run(data, params({ start: s0, end: e0 })); } catch (e) { return null; }
+    const k = oo.n - 1, mm = E.metrics(oo.days, oo.twr);
+    let worst = Infinity, maxLev = 0; for (let j = 0; j < oo.n; j++) { if (oo.mr[j] < worst) worst = oo.mr[j]; if (isFinite(oo.lev[j]) && oo.lev[j] > maxLev) maxLev = oo.lev[j]; }
+    let fxc = null;
+    if (fxLoan) { const fd = data.fx.d, fv = data.fx[p.loanCcy]; const at = d => { let i = 0; while (i + 1 < fd.length && fd[i + 1] <= d) i++; return fv[i]; }; fxc = at(e0) / at(s0) - 1; }
+    return { nm, s0, e0, lr: oo.twr[k] / oo.twr[0] - 1, br: oo.bh[k] / oo.bh[0] - 1, mdd: mm.mdd, worst, maxLev, calls: oo.calls, dead: oo.dead, fxc };
+  }).filter(Boolean);
+  $('tHist').innerHTML = `<thead><tr><th>事件</th><th>1x</th><th>槓桿</th><th>最大回撤</th><th>${tw ? '最低維持率' : '最高槓桿'}</th>${fxLoan ? `<th>${CCY_NAME[p.loanCcy]}</th>` : ''}<th>追繳</th></tr></thead><tbody>` +
+    (rows.length ? rows.map(r => `<tr><td title="${ymd(r.s0)} → ${ymd(r.e0)}">${esc(r.nm)}<br><span class="hint">${ymd(r.s0).slice(0, 7)} → ${ymd(r.e0).slice(0, 7)}</span></td><td class="${r.br < 0 ? 'neg' : ''}">${pct(r.br)}</td><td class="${r.lr < 0 ? 'neg' : ''}">${r.dead ? '歸零' : pct(r.lr)}</td><td class="neg">${pct(r.mdd)}</td><td>${tw ? (isFinite(r.worst) ? (r.worst * 100).toFixed(0) + '%' : '—') : r.maxLev.toFixed(2) + 'x'}</td>${fxLoan ? `<td class="${r.fxc > 0 ? 'neg' : ''}">${r.fxc > 0 ? '+' : ''}${(r.fxc * 100).toFixed(1)}%</td>` : ''}<td>${r.calls}</td></tr>`).join('')
+      : `<tr><td colspan="7">這個標的的資料期間內沒有收錄的事件。</td></tr>`) + '</tbody>';
+}
+$('sFromSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.sFrom = b.dataset.f; schedule(); });
 
 /* ---------- 自訂 CSV ---------- */
 function parseCSV(text) {
