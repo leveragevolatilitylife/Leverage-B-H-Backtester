@@ -133,6 +133,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <h3>04 借款</h3>
     <div id="twLoan">
       <div class="f"><label for="twRate">質押借款年利率 %</label><input type="number" id="twRate" step="0.01" value="3.92"><span class="hint">預設為元大證金 2026-07 起專案利率，請改成你的實際利率。全期固定。</span></div>
+      <div class="f"><label for="intCycle">付息週期（月）</label><input type="number" id="intCycle" step="1" min="1" value="18"><span class="hint">元大證金質押可借新還舊，本金不必還，利息每 18 個月結算一次。</span></div>
       <div class="f"><label for="callMR">追繳維持率 %</label><input type="number" id="callMR" step="1" value="140"><span class="hint">收盤維持率低於此值，即賣股還款回到目標槓桿。</span></div>
     </div>
     <div id="usLoan">
@@ -143,6 +144,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <div class="f" id="spreadBox"><label for="spread">利差（基準利率 + %）</label><input type="number" id="spread" step="0.05" value="1.5"></div>
       <div class="f"><label for="mm">維持保證金 %（權益 ÷ 市值）</label><input type="number" id="mm" step="1" value="25"><span class="hint" id="mmHint"></span></div>
     </div>
+    <div class="f"><label for="intMode">利息到期時</label>
+      <select id="intMode"><option value="cap" selected>不還，併入借款（買借死）</option><option value="sell">賣股付息</option><option value="cash">用外部現金付息</option></select>
+      <span class="hint" id="intHint"></span></div>
   </div>
 
   <div class="grp">
@@ -235,6 +239,13 @@ tbody tr:hover td{background:var(--bg-panel-hover)}
       <div class="scroll"><table id="tCmp"></table></div>
     </div>
 
+    <div class="card">
+      <h2>付息方式比較：定期還息 vs 不還息（買借死）</h2>
+      <p class="sub" id="intSub"></p>
+      <div class="scroll"><table id="tInt"></table></div>
+      <p class="hint" style="margin:10px 0 0">時間加權年化不受外部投入影響，用來比較策略本身；資金加權年化（IRR）把每次外部付息當成投入，是你實際拿到的報酬率。「淨增值」＝期末淨值 − 初始資金 − 外部付息。</p>
+    </div>
+
     <div class="grid2">
       <div class="card">
         <h2>槓桿倍數敏感度</h2>
@@ -282,7 +293,8 @@ details[open] summary::before{content:'− '}
       <h3>每日流程（收盤到收盤）</h3>
       <ul>
         <li><b>建倉：</b>自有資金 E 先買進標的，再借 (L−1)×E 回買同一標的，總市值 A＝L×E。借款買進的部分計買進成本。</li>
-        <li><b>計息：</b>借款餘額每日按日曆天數累計利息（利息併入借款，不另外付現），用前一日的利率。</li>
+        <li><b>計息：</b>借款本金每日按日曆天數、前一日利率累計應計利息（單利），到付息日才處理：台股質押每 N 個月（預設 18 個月，從撥款日起算），IB 每月入帳一次。淨值、槓桿與報酬都已扣除應計未付利息；維持率與保證金只看本金。</li>
+        <li><b>付息方式：</b>「不還」＝應計利息併入借款本金（質押借新還舊、IB 自動入帳）；「賣股付息」＝賣出標的支付利息並計賣出成本；「外部現金付息」＝用帳戶外的錢付息，視為追加投入。外部付息時，淨值走勢與各項指標都用時間加權報酬，另列資金加權報酬（IRR）。</li>
         <li><b>IB 融資利率：</b>依 IBKR 公告方式計算：基準利率為負時以 0 計，再加分級利差，借款餘額跨級時分段加權。Pro 分級（借款幣別計）：美元 10 萬／100 萬／5,000 萬、瑞郎 9 萬／90 萬／4,600 萬、日圓 1,100 萬／1.14 億／57 億，利差依序 1.5%／1%／0.75%／0.5%（最高級最低 0.75%）；Lite 一律基準 +2.5%。全期套用 2026-12 公告的級距，未反映 IB 過去調整利差與級距的紀錄，也未計大額借款的 1% 附加費。</li>
         <li><b>基準利率的近似：</b>IB 實際用美元 Fed Funds Effective、瑞郎 SARON 與 IB 自算的日圓基準。這裡用聯準會目標區間中點、SNB 與 BOJ 政策利率代替，平時差距多在 0.1 個百分點以內。</li>
         <li><b>匯率：</b>外幣借款以外幣記帳，每日依匯率換算成美元；借款幣別升值＝債務變重，計入匯率損益。</li>
