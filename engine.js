@@ -1,0 +1,243 @@
+/* 槓桿存股回測引擎（質押 / 外幣融資）
+ * 瀏覽器與 Node 共用：瀏覽器掛在 window.LevEngine，Node 用 module.exports。
+ * 所有金額以「標的計價幣別」計算（台股＝TWD、美股＝USD），需要時再換算台幣。
+ */
+(function (root) {
+  'use strict';
+  const DAY = 86400000;
+
+  // 依日期（epoch days）查詢最後一筆已知值；arr 需遞增
+  function makeAsof(days, vals) {
+    let i = 0;
+    return function (d) {
+      if (d < days[0]) return vals[0];
+      while (i + 1 < days.length && days[i + 1] <= d) i++;
+      while (i > 0 && days[i] > d) i--;
+      return vals[i];
+    };
+  }
+  // 利率變動點 [[day, pct], ...] → 查詢函式（回傳年化 %）
+  function makeRate(cps) {
+    const d = cps.map(x => x[0]), v = cps.map(x => x[1]);
+    return makeAsof(d, v);
+  }
+  function ymd(day) { return new Date(day * DAY).toISOString().slice(0, 10); }
+  function periodKey(day, freq) {
+    const dt = new Date(day * DAY), y = dt.getUTCFullYear(), m = dt.getUTCMonth();
+    if (freq === 'monthly') return y * 12 + m;
+    if (freq === 'quarterly') return y * 4 + Math.floor(m / 3);
+    if (freq === 'yearly') return y;
+    if (freq === 'weekly') return Math.floor((day + 3) / 7); // 週一起算
+    return day;
+  }
+
+  /* 把資產資料整理成逐日的「價格報酬」與「股利報酬」 */
+  function assetSeries(data, key, p) {
+    const a = data.assets[key];
+    const n = a.d.length, days = a.d, pr = new Float64Array(n), dr = new Float64Array(n);
+    if (a.r) { for (let i = 1; i < n; i++) pr[i] = a.r[i]; }
+    else {
+      for (let i = 1; i < n; i++) {
+        pr[i] = a.c[i] / a.c[i - 1] - 1;
+        if (a.dv) dr[i] = a.dv[i] / a.c[i - 1];
+      }
+      if (!a.dv && p.divYield) { // 美股：年化殖利率扣預扣稅後，依日曆天數均攤
+        const y = p.divYield / 100 * (1 - (p.whTax || 0) / 100);
+        for (let i = 1; i < n; i++) dr[i] = y * (days[i] - days[i - 1]) / 365;
+      } else if (a.dv && p.divTax) {
+        for (let i = 1; i < n; i++) dr[i] *= (1 - p.divTax / 100);
+      }
+    }
+    return { days, pr, dr, ccy: a.ccy, market: a.market };
+  }
+
+  /* 主回測
+   * p: {asset, start, end (epoch days), lev, loanCcy:'TWD'|'USD'|'CHF'|'JPY',
+   *     twRate, spread:{USD,CHF,JPY}, reb:'none'|'daily'|'weekly'|'monthly'|'quarterly'|'yearly'|'band',
+   *     bandLo, bandHi (以槓桿倍數表示), buyCost, sellCost (%), callType:'mr'|'margin',
+   *     callMR (%), mm (%), divMode:'reinvest'|'repay', divYield, whTax, divTax, capital, report:'native'|'TWD'}
+   */
+  function run(data, p) {
+    const s = assetSeries(data, p.asset, p);
+    if (p.report === 'TWD' && s.ccy === 'USD') { // 台幣換算需有匯率資料
+      const k = data.fx.TWD.findIndex(v => v != null);
+      if (k >= 0 && p.start < data.fx.d[k]) p = Object.assign({}, p, { start: data.fx.d[k] });
+      const rate0 = makeAsof(data.fx.d, data.fx.TWD.map(v => v == null ? NaN : v))(Math.max(p.start, data.fx.d[k]));
+      p = Object.assign({}, p, { capital: (p.capital || 1) / rate0, _capTWD: p.capital || 1 });
+    }
+    let i0 = 0; while (i0 < s.days.length && s.days[i0] < p.start) i0++;
+    let i1 = s.days.length - 1; while (i1 > 0 && s.days[i1] > p.end) i1--;
+    if (i1 - i0 < 2) throw new Error('所選區間資料不足');
+
+    const fxd = data.fx.d;
+    const fxOf = p.loanCcy === 'TWD' || p.loanCcy === 'USD'
+      ? () => 1
+      : makeAsof(fxd, data.fx[p.loanCcy]);
+    const twdOf = makeAsof(fxd, data.fx.TWD.map((v, i, arr) => v == null ? null : v));
+    const bm = p.loanCcy === 'TWD' ? null : makeRate(data.rates[p.loanCcy]);
+    // 外幣借款利率：
+    //  'pro'  ＝ IBKR Pro 分級：基準利率（負值以 0 計）＋分級利差，依借款餘額分段加權
+    //  'lite' ＝ IBKR Lite：基準＋2.5%（不分級）
+    //  'manual' ＝ 基準＋自訂利差
+    const TIERS = { // [上限（借款幣別）, 利差 %]，IBKR Pro 2026-12 公告
+      USD: [[1e5, 1.5], [1e6, 1.0], [5e7, 0.75], [Infinity, 0.5]],
+      CHF: [[9e4, 1.5], [9e5, 1.0], [4.6e7, 0.75], [Infinity, 0.5]],
+      JPY: [[1.1e7, 1.5], [1.14e8, 1.0], [5.7e9, 0.75], [Infinity, 0.5]],
+    };
+    const mode = p.rateMode || 'manual';
+    const rateOf = (d, debt) => {
+      if (p.loanCcy === 'TWD') return p.twRate;
+      const b = bm(d);
+      if (mode === 'manual') return b + (p.spread[p.loanCcy] || 0);
+      const b0 = Math.max(0, b);
+      if (mode === 'lite') return b0 + 2.5;
+      const t = TIERS[p.loanCcy]; debt = debt > 0 ? debt : 0;
+      if (debt <= t[0][0]) return b0 + t[0][1];
+      let lo = 0, acc = 0;
+      for (const [hi, sp] of t) { const amt = Math.min(debt, hi) - lo; if (amt <= 0) break; acc += amt * Math.max(b0 + sp, hi === Infinity || sp <= 0.5 ? 0.75 : 0); lo = hi; }
+      return acc / debt;
+    };
+
+    const L = Math.max(1, p.lev);
+    const bc = (p.buyCost || 0) / 100, sc = (p.sellCost || 0) / 100;
+    const cap = p.capital || 1;
+
+    // 初始建倉：自有資金 cap 買進後質押／融資，借款回買到 L 倍（只計「借款買進」部分的手續費）
+    let A = cap * L, Dl = 0, fx = fxOf(s.days[i0]);
+    const extra = A - cap;
+    Dl = extra / fx;
+    A -= extra * bc;
+    let cumInt = 0, cumFx = 0, cumCost = extra * bc, cumDiv = 0, calls = 0, rebs = 0, dead = false;
+    let lastKey = periodKey(s.days[i0], p.reb);
+    const n = i1 - i0 + 1;
+    const out = { days: new Int32Array(n), eq: new Float64Array(n), A: new Float64Array(n), D: new Float64Array(n),
+      lev: new Float64Array(n), mr: new Float64Array(n), rate: new Float32Array(n), bh: new Float64Array(n),
+      cumInt: new Float64Array(n), cumFx: new Float64Array(n), cumCost: new Float64Array(n), events: [] };
+    let bh = cap;
+    const rec = (k, d) => {
+      const D = Dl * fx, E = A - D;
+      out.days[k] = d; out.eq[k] = E; out.A[k] = A; out.D[k] = D; out.bh[k] = bh;
+      out.lev[k] = E > 0 ? A / E : Infinity; out.mr[k] = D > 1e-12 ? A / D : Infinity;
+      out.rate[k] = rateOf(d, Dl); out.cumInt[k] = cumInt; out.cumFx[k] = cumFx; out.cumCost[k] = cumCost;
+    };
+    rec(0, s.days[i0]);
+    const targetTrade = (Ltarget) => { // 調到目標槓桿：回傳實際交易額（正＝買）
+      const D = Dl * fx, E = A - D;
+      if (E <= 0) return 0;
+      // 買進 x：A+x(1-bc), D+x → (A+x(1-bc)) = Lt*(A+x(1-bc)-D-x) ；賣出同理
+      let x;
+      const want = Ltarget * E - A;
+      if (want > 0) { x = want / (1 - bc + Ltarget * bc); A += x * (1 - bc); Dl += x / fx; cumCost += x * bc; }
+      else if (want < 0) {
+        const y = -want / (1 - Ltarget * sc); // 賣出市值 y，還款 y(1-sc)
+        const yy = Math.min(y, A);
+        A -= yy; Dl -= yy * (1 - sc) / fx; cumCost += yy * sc; x = -yy;
+        if (Dl < 0) { A += -Dl * fx; Dl = 0; } // 多還的錢轉回持股（簡化）
+      } else x = 0;
+      return x;
+    };
+
+    for (let k = 1; k < n; k++) {
+      const i = i0 + k, d = s.days[i], dPrev = s.days[i - 1];
+      const dtDays = d - dPrev;
+      // 1) 借款計息（用前一日的利率）
+      const r = rateOf(dPrev, Dl) / 100;
+      const intLoan = Dl * r * dtDays / 365;
+      Dl += intLoan;
+      // 2) 匯率
+      const fxNew = fxOf(d);
+      cumFx += Dl * (fxNew - fx) * -1; // 債務升值＝虧損（記為負）
+      cumInt += intLoan * fxNew;
+      fx = fxNew;
+      // 3) 標的漲跌與股利
+      A *= 1 + s.pr[i];
+      bh *= 1 + s.pr[i] + s.dr[i];
+      const div = A / (1 + s.pr[i]) * s.dr[i];
+      cumDiv += div;
+      if (p.divMode === 'repay' && Dl > 0) {
+        const pay = Math.min(div, Dl * fx); Dl -= pay / fx; A += div - pay;
+      } else A += div;
+
+      let D = Dl * fx, E = A - D;
+      if (E <= 0 && !dead) {
+        dead = true; out.events.push({ day: d, type: 'wipe', note: '淨值歸零' });
+        A = 0; Dl = 0; E = 0;
+      }
+      if (!dead) {
+        // 4) 追繳 / 保證金不足 → 賣股還款回到目標槓桿
+        const mr = D > 0 ? A / D * 100 : Infinity, eqr = A > 0 ? E / A * 100 : 100;
+        const breach = p.callType === 'mr' ? (D > 0 && mr < p.callMR) : (eqr < p.mm);
+        let done = false;
+        if (breach && L > 1) {
+          const levBefore = A / E;
+          targetTrade(L);
+          calls++; done = true;
+          out.events.push({ day: d, type: 'call', note: (p.callType === 'mr' ? `維持率 ${mr.toFixed(0)}%` : `權益比 ${eqr.toFixed(1)}%`) + ` → 減碼至 ${L.toFixed(2)}x（原 ${levBefore.toFixed(2)}x）` });
+        }
+        // 5) 定期／區間再平衡
+        if (!done && L > 1 && p.reb !== 'none') {
+          const key = periodKey(d, p.reb);
+          let go = false;
+          if (p.reb === 'band') { const lv = A / E; go = lv < p.bandLo || lv > p.bandHi; }
+          else go = key !== lastKey;
+          lastKey = key;
+          if (go) { targetTrade(L); rebs++; }
+        }
+      }
+      rec(k, d);
+    }
+    out.n = n; out.calls = calls; out.rebs = rebs; out.cumDiv = cumDiv; out.dead = dead; out.cap = cap;
+    out.ccy = s.ccy;
+    // 換算台幣
+    if (p.report === 'TWD' && s.ccy === 'USD') {
+      const conv = (arr) => { for (let k = 0; k < n; k++) { const t = twdOf(out.days[k]); arr[k] = arr[k] * t; } };
+      [out.eq, out.A, out.D, out.bh, out.cumInt, out.cumFx, out.cumCost].forEach(conv);
+      const f = (p._capTWD || cap) / out.eq[0]; // 初始資金視為台幣金額
+      [out.eq, out.A, out.D, out.bh, out.cumInt, out.cumFx, out.cumCost].forEach(arr => { for (let k = 0; k < n; k++) arr[k] *= f; });
+      out.ccy = 'TWD';
+    }
+    return out;
+  }
+
+  function metrics(days, eq, rf) {
+    const n = eq.length; rf = (rf || 0) / 100;
+    const yrs = (days[n - 1] - days[0]) / 365.25;
+    const tot = eq[n - 1] / eq[0];
+    const cagr = tot > 0 ? Math.pow(tot, 1 / yrs) - 1 : -1;
+    let sum = 0, sum2 = 0, dsum2 = 0, cnt = 0, peak = eq[0], mdd = 0, mddDay = days[0], uiSum = 0;
+    for (let k = 1; k < n; k++) {
+      const r = eq[k - 1] > 0 ? eq[k] / eq[k - 1] - 1 : 0;
+      sum += r; sum2 += r * r; if (r < 0) dsum2 += r * r; cnt++;
+      if (eq[k] > peak) peak = eq[k];
+      const dd = peak > 0 ? eq[k] / peak - 1 : -1;
+      if (dd < mdd) { mdd = dd; mddDay = days[k]; }
+      uiSum += dd * dd;
+    }
+    const ppy = cnt / yrs;
+    const mean = sum / cnt, vol = Math.sqrt(Math.max(0, sum2 / cnt - mean * mean)) * Math.sqrt(ppy);
+    const dvol = Math.sqrt(dsum2 / cnt) * Math.sqrt(ppy);
+    const annMean = mean * ppy;
+    const ui = Math.sqrt(uiSum / cnt);
+    return { cagr, vol, mdd, mddDay, sharpe: vol > 0 ? (annMean - rf) / vol : 0, sortino: dvol > 0 ? (annMean - rf) / dvol : 0,
+      calmar: mdd < 0 ? cagr / -mdd : 0, upi: ui > 0 ? (cagr - rf) / ui : 0, tot, yrs };
+  }
+  function drawdown(eq) {
+    const out = new Float64Array(eq.length); let pk = eq[0];
+    for (let k = 0; k < eq.length; k++) { if (eq[k] > pk) pk = eq[k]; out[k] = pk > 0 ? eq[k] / pk - 1 : -1; }
+    return out;
+  }
+  function annual(days, eq) {
+    const res = []; let y0 = null, start = eq[0], last = null, cnt = 0;
+    for (let k = 0; k < days.length; k++) {
+      const y = new Date(days[k] * DAY).getUTCFullYear();
+      if (y0 === null) y0 = y;
+      if (y !== y0) { res.push({ year: y0, ret: last / start - 1, n: cnt }); start = last; y0 = y; cnt = 0; }
+      last = eq[k]; cnt++;
+    }
+    res.push({ year: y0, ret: last / start - 1, n: cnt });
+    return res;
+  }
+
+  const api = { run, metrics, drawdown, annual, ymd, periodKey };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LevEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);

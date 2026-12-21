@@ -1,0 +1,330 @@
+{
+const $ = id => document.getElementById(id);
+const E = window.LevEngine;
+const DAY = 864e5;
+const toDay = s => Math.round(Date.parse(s + 'T00:00:00Z') / DAY);
+const ymd = d => E.ymd(d);
+const pct = (x, k = 1) => isFinite(x) ? (x * 100).toFixed(k) + '%' : '—';
+const num = (x, k = 2) => isFinite(x) ? x.toFixed(k) : '—';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = x => { if (!isFinite(x)) return '—'; const a = Math.abs(x); const s = a >= 1e8 ? (a / 1e8).toFixed(2) + ' 億' : a >= 1e4 ? (a / 1e4).toFixed(1) + ' 萬' : a.toFixed(0); return (x < 0 ? '−' : '') + s; };
+
+const COLORS = { lev: '#c9805f', bh: '#8a97a6', USD: '#5B9BD9', CHF: '#c9805f', JPY: '#D9A54B', coral: '#E8685E', grid: '#171e26', tick: '#55626f' };
+const CCY_NAME = { USD: '美元', CHF: '瑞郎', JPY: '日圓', TWD: '台幣' };
+const REB_NAME = { none: '不再平衡', daily: '每日', weekly: '每週', monthly: '每月', quarterly: '每季', yearly: '每年', band: '區間' };
+
+// 各標的預設值
+const DEF = {
+  TW_ETF: { buyCost: 0.0285, sellCost: 0.1285, lev: 2, reb: 'band', bandA: 185, bandB: 210 },
+  TW_STK: { buyCost: 0.0285, sellCost: 0.3285, lev: 1.8, reb: 'band', bandA: 185, bandB: 210 },
+  US: { buyCost: 0.01, sellCost: 0.01, lev: 1.5, reb: 'monthly', bandA: 1.4, bandB: 1.6, mm: 25 },
+  TAIL: { buyCost: 0.01, sellCost: 0.01, lev: 1.3, reb: 'monthly', bandA: 1.2, bandB: 1.4, mm: 30 },
+};
+const kindOf = a => a === 'TAIL' ? 'TAIL' : (a === '2330' || a === '2546') ? 'TW_STK' : (a === '0050' || a === '00713') ? 'TW_ETF' : 'US';
+
+let data = null;
+const st = { asset: '00713', ccy: 'CHF', report: 'native', scale: 'log', start: null, end: null };
+const fields = ['rateMode', 'lev', 'reb', 'bandA', 'bandB', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
+
+const isTW = () => data.assets[st.asset].ccy === 'TWD';
+
+function setSeg(id, attr, val) { $(id).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === val))); }
+
+function applyDefaults(asset, keepDates) {
+  const a = data.assets[asset];
+  const k = asset === 'CUSTOM' ? (a.ccy === 'TWD' ? 'TW_ETF' : 'US') : kindOf(asset);
+  const d = DEF[k];
+  $('buyCost').value = d.buyCost; $('sellCost').value = d.sellCost;
+  $('lev').value = d.lev; $('reb').value = d.reb; $('bandA').value = d.bandA; $('bandB').value = d.bandB;
+  if (d.mm) $('mm').value = d.mm;
+  $('divYield').value = a.dyDefault != null ? a.dyDefault : 0;
+  if (!keepDates) { $('start').value = ymd(a.d[0]); $('end').value = ymd(a.d[a.d.length - 1]); }
+}
+
+function syncUI() {
+  const a = data.assets[st.asset], tw = isTW();
+  $('twLoan').classList.toggle('hide', !tw);
+  $('usLoan').classList.toggle('hide', tw);
+  $('repBox').classList.toggle('hide', tw);
+  $('usDiv').classList.toggle('hide', tw || !!a.r || st.asset === 'CUSTOM');
+  $('customBox').classList.toggle('hide', st.asset !== 'CUSTOM');
+  $('bandBox').classList.toggle('hide', $('reb').value !== 'band');
+  $('spreadBox').classList.toggle('hide', $('rateMode').value !== 'manual');
+  if (!tw && data.rates[st.ccy]) {
+    const cps = data.rates[st.ccy], b = cps[cps.length - 1][1], b0 = Math.max(0, b), m = $('rateMode').value;
+    const r = m === 'manual' ? b + +$('spread').value : m === 'lite' ? b0 + 2.5 : b0 + 1.5;
+    $('rateHint').textContent = `${CCY_NAME[st.ccy]}基準（${st.ccy === 'USD' ? '聯準會目標中點' : st.ccy === 'CHF' ? 'SNB 政策利率' : 'BOJ 政策利率'}）目前 ${b.toFixed(2)}%，${m === 'pro' ? '第一級' : ''}借款利率 ${r.toFixed(2)}%。${m === 'pro' ? '借款超過第一級後自動分段加權。' : ''}負利率期間基準以 0 計${m === 'manual' ? '（自訂利差模式不設下限）' : ''}。`;
+  }
+  $('bandALbl').textContent = tw ? '維持率下限 %' : '槓桿下限 x';
+  $('bandBLbl').textContent = tw ? '維持率上限 %' : '槓桿上限 x';
+  $('bandA').step = tw ? 1 : 0.05; $('bandB').step = tw ? 1 : 0.05;
+  setSeg('ccySeg', 'c', st.ccy); setSeg('repSeg', 'r', st.report); setSeg('scaleSeg', 's', st.scale);
+  const L = +$('lev').value;
+  $('levOut').textContent = L.toFixed(2) + 'x';
+  const mr = L > 1 ? L / (L - 1) : Infinity, eqr = 1 / L;
+  $('levHint').textContent = tw
+    ? (L > 1 ? `對應維持率 ${(mr * 100).toFixed(0)}%，借款 ＝ 自有資金 × ${(L - 1).toFixed(2)}` : '不借款')
+    : (L > 1 ? `權益比 ${(eqr * 100).toFixed(1)}%，借款 ＝ 自有資金 × ${(L - 1).toFixed(2)}` : '不借款');
+  const mm = +$('mm').value;
+  $('mmHint').textContent = `可承受的最高槓桿 ${(100 / mm).toFixed(2)}x；從目標槓桿開始，標的約跌 ${L > 1 ? Math.max(0, (1 - (L - 1) / L / (1 - mm / 100)) * 100).toFixed(0) : '—'}% 會被要求減碼。`;
+  if (tw && L > 1) {
+    const call = +$('callMR').value / 100;
+    $('levHint').textContent += `；標的約跌 ${Math.max(0, (1 - call / mr) * 100).toFixed(0)}% 觸及追繳。`;
+  }
+  $('divHint').textContent = a.r ? '策略報酬已含持股配息，不另計股利。' : tw ? '台股用實際除息金額（未扣二代健保與所得稅）。' : st.asset === 'CUSTOM' ? '自訂資料不另計股利。' : '美股價格不含息，以估計殖利率扣預扣稅後逐日計入。';
+  $('assetNote').textContent = a.note || '';
+}
+
+function params(over) {
+  const tw = isTW();
+  const p = {
+    asset: st.asset, start: toDay($('start').value), end: toDay($('end').value), lev: +$('lev').value,
+    loanCcy: tw ? 'TWD' : st.ccy, rateMode: $('rateMode').value, twRate: +$('twRate').value, spread: { USD: +$('spread').value, CHF: +$('spread').value, JPY: +$('spread').value },
+    reb: $('reb').value, buyCost: +$('buyCost').value, sellCost: +$('sellCost').value,
+    callType: tw ? 'mr' : 'margin', callMR: +$('callMR').value, mm: +$('mm').value, divMode: $('divMode').value,
+    divYield: st.asset === 'CUSTOM' ? 0 : +$('divYield').value, whTax: +$('whTax').value, capital: +$('capital').value || 1e6,
+    report: tw ? 'native' : st.report,
+  };
+  const A = +$('bandA').value, B = +$('bandB').value;
+  if (tw) { const lo = Math.max(A, B) / 100, hi = Math.min(A, B) / 100; p.bandLo = lo / (lo - 1); p.bandHi = hi > 1 ? hi / (hi - 1) : 99; }
+  else { p.bandLo = Math.min(A, B); p.bandHi = Math.max(A, B); }
+  return Object.assign(p, over || {});
+}
+
+/* ---------- 圖表 ---------- */
+Chart.defaults.color = COLORS.tick; Chart.defaults.font.family = "'JetBrains Mono', monospace"; Chart.defaults.font.size = 11;
+Chart.defaults.borderColor = COLORS.grid; Chart.defaults.animation = false;
+const charts = {};
+function sample(n, max = 1400) { const step = Math.max(1, Math.ceil(n / max)); const idx = []; for (let k = 0; k < n; k += step) idx.push(k); if (idx[idx.length - 1] !== n - 1) idx.push(n - 1); return idx; }
+function lineChart(id, labels, sets, opt = {}) {
+  const cfg = {
+    type: 'line', data: { labels, datasets: sets.map(s => Object.assign({ pointRadius: 0, borderWidth: 1.6, tension: 0, spanGaps: true }, s)) },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: '#10161d', borderColor: '#202932', borderWidth: 1, titleColor: '#e7edf3', bodyColor: '#8a97a6', callbacks: opt.tip ? { label: opt.tip } : {} } },
+      scales: Object.assign({ x: { ticks: { maxTicksLimit: Math.max(3, Math.min(8, Math.floor($(id).parentNode.clientWidth / 120))), maxRotation: 0, callback: function (v) { const l = this.getLabelForValue(v); return l.slice(0, 7); } }, grid: { display: false } } }, opt.scales || {}),
+    },
+  };
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), cfg);
+}
+
+/* ---------- 計算與繪製 ---------- */
+let timer = null;
+function schedule() { syncUI(); clearTimeout(timer); timer = setTimeout(compute, 120); save(); }
+
+function compute() {
+  let p, o, m, mb;
+  try {
+    p = params(); o = E.run(data, p);
+  } catch (e) { $('status').innerHTML = `<span class="neg">${esc(e.message)}</span><span></span>`; return; }
+  m = E.metrics(o.days, o.eq, +$('rf').value); mb = E.metrics(o.days, o.bh, +$('rf').value);
+  const tw = isTW(), a = data.assets[st.asset], ccy = o.ccy === 'TWD' ? '台幣' : '美元';
+  const n = o.n;
+  $('status').innerHTML = `<span><b>${esc(a.name)}</b> · ${ymd(o.days[0])} → ${ymd(o.days[n - 1])} · ${m.yrs.toFixed(1)} 年 · ${tw ? '質押' : CCY_NAME[st.ccy] + '融資'} ${p.lev.toFixed(2)}x · ${REB_NAME[p.reb]}再平衡</span><span>資料更新至 ${esc(data.updated)}</span>`;
+
+  // KPI
+  let worst = Infinity, maxLev = 0, levSum = 0;
+  for (let k = 0; k < n; k++) { if (o.mr[k] < worst) worst = o.mr[k]; if (isFinite(o.lev[k]) && o.lev[k] > maxLev) maxLev = o.lev[k]; levSum += isFinite(o.lev[k]) ? o.lev[k] : 0; }
+  let rateSum = 0; for (let k = 0; k < n; k++) rateSum += o.rate[k];
+  const fin = o.eq[n - 1], bhFin = o.bh[n - 1];
+  const intShare = o.cumInt[n - 1] / Math.max(1, fin - o.eq[0] + o.cumInt[n - 1]);
+  const kp = [
+    { k: '年化報酬', v: pct(m.cagr), c: `1x：${pct(mb.cagr)}`, hl: 1, neg: m.cagr < 0 },
+    { k: '最大回撤', v: pct(m.mdd), c: `1x：${pct(mb.mdd)}`, neg: 1 },
+    { k: 'Sharpe', v: num(m.sharpe), c: `1x：${num(mb.sharpe)}` },
+    { k: `期末淨值（${ccy}）`, v: money(fin), c: `1x：${money(bhFin)}`, neg: fin < o.eq[0] },
+    tw ? { k: '最低維持率', v: isFinite(worst) ? (worst * 100).toFixed(0) + '%' : '—', c: `追繳線 ${$('callMR').value}%`, neg: worst * 100 < +$('callMR').value + 20 }
+       : { k: '最高實際槓桿', v: maxLev.toFixed(2) + 'x', c: `上限 ${(100 / p.mm).toFixed(2)}x`, neg: maxLev > 0.8 * 100 / p.mm },
+    { k: '追繳／強制減碼', v: o.calls + ' 次', c: o.dead ? '淨值曾歸零' : `再平衡 ${o.rebs} 次`, neg: o.calls > 0 },
+    { k: `累計利息（${ccy}）`, v: money(o.cumInt[n - 1]), c: `平均借款利率 ${(rateSum / n).toFixed(2)}%` },
+    tw ? { k: '累計交易成本', v: money(o.cumCost[n - 1]), c: `平均槓桿 ${(levSum / n).toFixed(2)}x` }
+       : { k: `借款匯率損益（${ccy}）`, v: money(o.cumFx[n - 1]), c: st.ccy === 'USD' ? '美元借款無匯率風險' : `${CCY_NAME[st.ccy]}升值＝虧損`, neg: o.cumFx[n - 1] < 0 },
+  ];
+  $('kpis').innerHTML = kp.map(x => `<div class="kpi${x.hl ? ' hl' : ''}"><div class="k">${x.k}</div><div class="v${x.neg && !x.hl ? ' neg' : ''}">${x.v}</div><div class="c">${x.c}</div></div>`).join('');
+
+  // 幣別比較（美股）或利率敏感度（台股）
+  const rows = [];
+  const rowOf = (name, oo, me) => { const mm = E.metrics(oo.days, oo.eq, +$('rf').value); return { name, me, m: mm, o: oo }; };
+  rows.push({ name: '1x 不借款', me: false, m: mb, o: { cumInt: [0], cumFx: [0], calls: 0, n: 1, eq: o.bh } });
+  const extraSets = [];
+  if (tw) {
+    for (const dr of [-1, 0, 1]) {
+      const r = Math.max(0, p.twRate + dr);
+      const oo = dr === 0 ? o : E.run(data, params({ twRate: r }));
+      rows.push(rowOf(`質押 ${r.toFixed(2)}%`, oo, dr === 0));
+    }
+    $('cmpTitle').textContent = '質押利率敏感度';
+    $('cmpSub').textContent = '同樣的槓桿與再平衡，借款利率上下各 1 個百分點。台股質押全期用固定利率，實際利率會隨央行與券商方案變動。';
+  } else {
+    for (const c of ['USD', 'CHF', 'JPY']) {
+      const oo = c === st.ccy ? o : E.run(data, params({ loanCcy: c }));
+      rows.push(rowOf(`${CCY_NAME[c]}借款`, oo, c === st.ccy));
+      extraSets.push({ c, o: oo });
+    }
+    $('cmpTitle').textContent = '借款幣別比較';
+    $('cmpSub').textContent = `同樣 ${p.lev.toFixed(2)}x、${REB_NAME[p.reb]}再平衡，只換借款幣別。瑞郎、日圓利率低，但借款幣別升值時債務會變重。`;
+  }
+  const rN = rows.map(r => r.o.eq);
+  $('tCmp').innerHTML = `<thead><tr><th>方案</th><th>期末倍數</th><th>年化</th><th>波動</th><th>最大回撤</th><th>Sharpe</th><th>Calmar</th><th>累計利息</th><th>匯率損益</th><th>追繳</th></tr></thead><tbody>` +
+    rows.map(r => { const last = r.o.eq.length - 1; return `<tr class="${r.me ? 'me' : ''}"><td>${esc(r.name)}</td><td>${num(r.o.eq[last] / r.o.eq[0])}x</td><td>${pct(r.m.cagr)}</td><td>${pct(r.m.vol)}</td><td class="neg">${pct(r.m.mdd)}</td><td>${num(r.m.sharpe)}</td><td>${num(r.m.calmar)}</td><td>${money(r.o.cumInt[r.o.cumInt.length - 1])}</td><td class="${r.o.cumFx[r.o.cumFx.length - 1] < 0 ? 'neg' : ''}">${money(r.o.cumFx[r.o.cumFx.length - 1])}</td><td>${r.o.calls}</td></tr>`; }).join('') + '</tbody>';
+
+  // 淨值圖
+  const idx = sample(n), labels = idx.map(k => ymd(o.days[k]));
+  const sets = [{ label: '1x 不借款', data: idx.map(k => o.bh[k]), borderColor: COLORS.bh, borderWidth: 1.3 }];
+  const leg = [`<span><i style="background:${COLORS.bh}"></i>1x 不借款</span>`];
+  if (tw) { sets.push({ label: `質押 ${p.lev.toFixed(2)}x`, data: idx.map(k => o.eq[k]), borderColor: COLORS.lev, borderWidth: 2 }); leg.push(`<span><i style="background:${COLORS.lev}"></i>質押 ${p.lev.toFixed(2)}x</span>`); }
+  else for (const s of extraSets) {
+    const me = s.c === st.ccy;
+    sets.push({ label: `${CCY_NAME[s.c]}借款`, data: idx.map(k => s.o.eq[k]), borderColor: COLORS[s.c], borderWidth: me ? 2.2 : 1.2, borderDash: me ? [] : [4, 3] });
+    leg.push(`<span><i style="background:${COLORS[s.c]}"></i>${CCY_NAME[s.c]}借款 ${p.lev.toFixed(2)}x${me ? '（選取）' : ''}</span>`);
+  }
+  $('eqLegend').innerHTML = leg.join('');
+  $('eqSub').textContent = `${ccy}計價，初始自有資金 ${money(p.capital)}。${tw ? '' : '虛線為未選取的借款幣別。'}`;
+  lineChart('cEq', labels, sets, { scales: { y: { type: st.scale === 'log' ? 'logarithmic' : 'linear', ticks: { callback: v => money(v) }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${money(c.parsed.y)}` });
+
+  // 回撤
+  const dd = E.drawdown(o.eq), ddb = E.drawdown(o.bh);
+  lineChart('cDd', labels, [
+    { label: '1x', data: idx.map(k => ddb[k] * 100), borderColor: COLORS.bh, borderWidth: 1.2 },
+    { label: '槓桿', data: idx.map(k => dd[k] * 100), borderColor: COLORS.coral, backgroundColor: 'rgba(232,104,94,.12)', fill: 'origin' },
+  ], { scales: { y: { max: 0, ticks: { callback: v => v + '%' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(1)}%` });
+
+  // 槓桿／維持率
+  if (tw) {
+    $('lvTitle').textContent = '維持率'; $('lvSub').textContent = `目標 ${(p.lev / (p.lev - 1) * 100).toFixed(0)}%，虛線為追繳線 ${p.callMR}%${p.reb === 'band' ? '與再平衡區間' : ''}。`;
+    const lines = [{ label: '維持率', data: idx.map(k => isFinite(o.mr[k]) ? o.mr[k] * 100 : null), borderColor: COLORS.lev },
+      { label: '追繳線', data: idx.map(() => p.callMR), borderColor: COLORS.coral, borderDash: [5, 4], borderWidth: 1 }];
+    if (p.reb === 'band') { const A = +$('bandA').value, B = +$('bandB').value; lines.push({ label: '下限', data: idx.map(() => Math.min(A, B)), borderColor: COLORS.tick, borderDash: [2, 3], borderWidth: 1 }, { label: '上限', data: idx.map(() => Math.max(A, B)), borderColor: COLORS.tick, borderDash: [2, 3], borderWidth: 1 }); }
+    lineChart('cLv', labels, lines, { scales: { y: { ticks: { callback: v => v + '%' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(0)}%` });
+  } else {
+    $('lvTitle').textContent = '實際槓桿'; $('lvSub').textContent = `目標 ${p.lev.toFixed(2)}x，虛線為維持保證金 ${p.mm}% 對應的上限 ${(100 / p.mm).toFixed(2)}x。`;
+    lineChart('cLv', labels, [{ label: '實際槓桿', data: idx.map(k => isFinite(o.lev[k]) ? o.lev[k] : null), borderColor: COLORS.lev },
+      { label: '上限', data: idx.map(() => 100 / p.mm), borderColor: COLORS.coral, borderDash: [5, 4], borderWidth: 1 }],
+      { scales: { y: { min: 1, ticks: { callback: v => v.toFixed(1) + 'x' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(2)}x` });
+  }
+
+  // 槓桿敏感度
+  const maxL = tw ? 3 : Math.min(3, 100 / p.mm - 0.05);
+  const Ls = []; for (let L = 1; L <= maxL + 1e-9; L += 0.1) Ls.push(+L.toFixed(2));
+  const sw = Ls.map(L => { const oo = E.run(data, params({ lev: L })); const mm = E.metrics(oo.days, oo.eq, +$('rf').value); return { L, m: mm, calls: oo.calls }; });
+  if (charts.cSw) charts.cSw.destroy();
+  charts.cSw = new Chart($('cSw'), {
+    type: 'line', data: { labels: Ls.map(L => L.toFixed(1) + 'x'), datasets: [
+      { label: '年化報酬', data: sw.map(s => s.m.cagr * 100), borderColor: COLORS.lev, pointRadius: Ls.map(L => Math.abs(L - p.lev) < 0.051 ? 4 : 0), pointBackgroundColor: COLORS.lev, borderWidth: 2, yAxisID: 'y' },
+      { label: '最大回撤', data: sw.map(s => s.m.mdd * 100), borderColor: COLORS.coral, pointRadius: 0, borderWidth: 1.6, yAxisID: 'y' },
+      { label: 'Sharpe', data: sw.map(s => s.m.sharpe), borderColor: COLORS.USD, pointRadius: 0, borderWidth: 1.4, borderDash: [4, 3], yAxisID: 'y2' }] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: '#10161d', borderColor: '#202932', borderWidth: 1, callbacks: { label: c => c.dataset.yAxisID === 'y2' ? ` Sharpe：${c.parsed.y.toFixed(2)}` : ` ${c.dataset.label}：${c.parsed.y.toFixed(1)}%`, afterBody: it => { const s = sw[it[0].dataIndex]; return s.calls ? `追繳 ${s.calls} 次` : ''; } } } },
+      scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => v + '%' }, grid: { color: COLORS.grid } }, y2: { position: 'right', grid: { display: false } } } },
+  });
+
+  // 再平衡比較
+  const rebs = ['none', 'daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'band'];
+  const rr = rebs.map(r => { const oo = r === p.reb ? o : E.run(data, params({ reb: r })); return { r, o: oo, m: E.metrics(oo.days, oo.eq, +$('rf').value) }; });
+  const bandTxt = tw ? `${Math.min(+$('bandA').value, +$('bandB').value)}–${Math.max(+$('bandA').value, +$('bandB').value)}%` : `${Math.min(+$('bandA').value, +$('bandB').value)}–${Math.max(+$('bandA').value, +$('bandB').value)}x`;
+  $('tReb').innerHTML = `<thead><tr><th>方式</th><th>年化</th><th>最大回撤</th><th>Sharpe</th><th>調整</th><th>追繳</th><th>交易成本</th></tr></thead><tbody>` +
+    rr.map(x => `<tr class="${x.r === p.reb ? 'me' : ''}"><td>${REB_NAME[x.r]}${x.r === 'band' ? ' ' + bandTxt : ''}</td><td>${pct(x.m.cagr)}</td><td class="neg">${pct(x.m.mdd)}</td><td>${num(x.m.sharpe)}</td><td>${x.o.rebs}</td><td>${x.o.calls}</td><td>${money(x.o.cumCost[x.o.n - 1])}</td></tr>`).join('') + '</tbody>';
+
+  // 逐年報酬
+  const ya = E.annual(o.days, o.eq), yb = E.annual(o.days, o.bh);
+  const maxAbs = Math.max(...ya.map(y => Math.abs(y.ret)), ...yb.map(y => Math.abs(y.ret)), 0.01);
+  const bar = (v, col) => `<span class="bar" style="width:${Math.round(Math.abs(v) / maxAbs * 60)}px;background:${v < 0 ? COLORS.coral : col}"></span>`;
+  $('tYr').innerHTML = `<thead><tr><th>年度</th><th>1x</th><th>槓桿</th><th>差</th></tr></thead><tbody>` +
+    ya.map((y, i) => { const part = y.n < 200; const d = y.ret - yb[i].ret; return `<tr><td>${y.year}${part ? '*' : ''}</td><td class="${yb[i].ret < 0 ? 'neg' : ''}">${pct(yb[i].ret)}</td><td class="${y.ret < 0 ? 'neg' : ''}">${pct(y.ret)}${bar(y.ret, COLORS.lev)}</td><td class="${d < 0 ? 'neg' : ''}">${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}</td></tr>`; }).reverse().join('') + '</tbody>';
+
+  // 成本圖與事件
+  $('costSub').textContent = tw ? '累計利息與交易成本（左軸，台幣）與借款利率（右軸）。' : `累計利息與借款匯率損益（左軸，${ccy}）與${CCY_NAME[st.ccy]}借款利率（右軸）。`;
+  const cs = [{ label: '累計利息', data: idx.map(k => -o.cumInt[k]), borderColor: COLORS.coral, yAxisID: 'y' }];
+  if (tw) cs.push({ label: '累計交易成本', data: idx.map(k => -o.cumCost[k]), borderColor: COLORS.bh, yAxisID: 'y' });
+  else cs.push({ label: '匯率損益', data: idx.map(k => o.cumFx[k]), borderColor: COLORS[st.ccy] === COLORS.lev ? COLORS.JPY : COLORS[st.ccy], yAxisID: 'y' });
+  cs.push({ label: '借款利率', data: idx.map(k => o.rate[k]), borderColor: COLORS.USD, borderDash: [4, 3], borderWidth: 1.2, yAxisID: 'y2' });
+  lineChart('cCost', labels, cs, { scales: { y: { ticks: { callback: v => money(v) }, grid: { color: COLORS.grid } }, y2: { position: 'right', ticks: { callback: v => v.toFixed(1) + '%' }, grid: { display: false } } },
+    tip: c => c.dataset.yAxisID === 'y2' ? ` 借款利率：${c.parsed.y.toFixed(2)}%` : ` ${c.dataset.label}：${money(c.parsed.y)}` });
+  $('events').innerHTML = o.events.length ? o.events.map(e => `<div><b>${ymd(e.day)}</b>${esc(e.note)}</div>`).join('') : '<div>這段期間沒有觸發追繳或強制減碼。</div>';
+}
+
+/* ---------- 自訂 CSV ---------- */
+function parseCSV(text) {
+  const rows = [];
+  for (const line of text.split(/\r?\n/)) {
+    const parts = line.split(/[,\t;]/).map(s => s.trim().replace(/^"|"$/g, ''));
+    if (parts.length < 2) continue;
+    const t = Date.parse(parts[0].replace(/\//g, '-') + (parts[0].length <= 10 ? 'T00:00:00Z' : ''));
+    const v = parseFloat(parts[1].replace('%', ''));
+    if (!isFinite(t) || !isFinite(v)) continue;
+    rows.push([Math.round(t / DAY), parts[1].includes('%') ? v / 100 : v]);
+  }
+  rows.sort((a, b) => a[0] - b[0]);
+  const ded = rows.filter((r, i) => i === 0 || r[0] !== rows[i - 1][0]);
+  if (ded.length < 30) throw new Error('有效資料少於 30 列');
+  let kind = $('customKind').value;
+  if (kind === 'auto') kind = ded.every(r => Math.abs(r[1]) < 0.5) ? 'ret' : 'px';
+  const asset = { name: '自訂資料', ccy: $('customCcy').value, market: $('customCcy').value === 'TWD' ? 'TW' : 'US', d: ded.map(r => r[0]), note: `自訂上傳，${ded.length} 列，判斷為${kind === 'ret' ? '日報酬' : '價格'}。` };
+  if (kind === 'ret') { asset.r = ded.map(r => r[1]); asset.r[0] = 0; } else asset.c = ded.map(r => r[1]);
+  return asset;
+}
+$('csvFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { data.assets.CUSTOM = parseCSV(await f.text()); $('customMsg').textContent = data.assets.CUSTOM.note; applyDefaults('CUSTOM'); schedule(); }
+  catch (err) { $('customMsg').textContent = '讀取失敗：' + err.message; }
+});
+$('customCcy').addEventListener('change', () => { if (data.assets.CUSTOM) { data.assets.CUSTOM.ccy = $('customCcy').value; schedule(); } });
+
+/* ---------- 事件 ---------- */
+$('asset').addEventListener('change', () => {
+  const v = $('asset').value;
+  if (v === 'CUSTOM' && !data.assets.CUSTOM) { st.asset = v; data.assets.CUSTOM = null; syncCustomEmpty(); return; }
+  st.asset = v; applyDefaults(v); schedule();
+});
+function syncCustomEmpty() {
+  $('customBox').classList.remove('hide');
+  $('status').innerHTML = '<span>請上傳 CSV（日期, 價格或日報酬）。</span><span></span>';
+}
+for (const id of fields) $(id).addEventListener('input', () => { if (st.asset === 'CUSTOM' && !data.assets.CUSTOM) return; schedule(); });
+$('ccySeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.ccy = b.dataset.c; schedule(); });
+$('repSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.report = b.dataset.r; schedule(); });
+$('scaleSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.scale = b.dataset.s; schedule(); });
+document.querySelector('.presets').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const a = data.assets[st.asset]; if (!a) return;
+  const last = a.d[a.d.length - 1];
+  $('end').value = ymd(last);
+  $('start').value = b.dataset.y === 'all' ? ymd(a.d[0]) : ymd(Math.max(a.d[0], last - Math.round(+b.dataset.y * 365.25)));
+  schedule();
+});
+
+/* ---------- 記住設定 ---------- */
+const KEY = 'lev-bh-backtester-v1';
+function snapshot() { const s = { st: { ...st } }; for (const id of fields) s[id] = $(id).value; s.customCcy = $('customCcy').value; return s; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch (e) { } }
+function restore(s) {
+  if (!s || !s.st || !data.assets[s.st.asset]) return false;
+  Object.assign(st, s.st); $('asset').value = st.asset;
+  for (const id of fields) if (s[id] != null) $(id).value = s[id];
+  return true;
+}
+window.claude?.hot?.snapshot?.(() => snapshot());
+
+/* ---------- 載入資料 ---------- */
+async function load() {
+  const res = await fetch('data.json');
+  if (!res.ok) throw new Error('data.json 讀取失敗 ' + res.status);
+  const reader = res.body.getReader(); let got = 0; const chunks = [];
+  for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; $('status').firstElementChild.textContent = `資料載入中… ${(got / 1024).toFixed(0)} KB`; }
+  const buf = new Uint8Array(got); let off = 0; for (const c of chunks) { buf.set(c, off); off += c.length; }
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+function boot(hotData) {
+  load().then(d => {
+    data = d;
+    $('dataStamp').textContent = `資料更新至 ${d.updated}`;
+    let ok = false;
+    if (hotData && hotData.st) ok = restore(hotData);
+    if (!ok) { try { ok = restore(JSON.parse(localStorage.getItem(KEY))); } catch (e) { } }
+    if (!ok) { $('asset').value = st.asset; applyDefaults(st.asset); }
+    syncUI(); compute();
+  }).catch(e => { $('status').innerHTML = `<span class="neg">${esc(e.message)}</span><span></span>`; });
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? null);
+}

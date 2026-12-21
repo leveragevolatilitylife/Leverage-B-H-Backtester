@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>槓桿存股回測平台｜質押與外幣融資</title>
+<meta name="claude:search" content="槓桿存股回測平台：用台股（0050、00713、2330、2546）質押或美股（SPY、QQQ、Strategic Tail Risk）外幣融資取得借款，回買標的維持固定槓桿，比較每日、每月、每季、每年或維持率區間再平衡的結果。可切換美元、瑞郎、日圓借款，看利息、匯率損益、追繳次數、回撤與逐年報酬。深色量化終端機風格，暖陶土色點綴。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0e14;--bg-panel:#10161d;--bg-panel-hover:#131b23;--border:#202932;--border-soft:#171e26;--text-primary:#e7edf3;--text-secondary:#8a97a6;--text-tertiary:#55626f;--heading:#c9a688;--accent:#c9805f;--accent-rgb:201,128,95;--green:#34d399;--green-dim:#16352a;--amber:#fbbf24;--amber-dim:#3a2f14;--blue:#5B9BD9;--coral:#E8685E;--gold:#D9A54B;--mono:'JetBrains Mono',ui-monospace,monospace;--sans:'Noto Sans TC',system-ui,sans-serif;--en:'Space Grotesk','Noto Sans TC',sans-serif;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);background-image:radial-gradient(circle at 0% 0%,rgba(var(--accent-rgb),.07),transparent 45%),radial-gradient(circle at 100% 0%,rgba(52,211,153,.04),transparent 40%);background-repeat:no-repeat;color:var(--text-primary);font:15px/1.6 var(--sans);overflow-x:clip}
+a{color:var(--accent)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 28px}
+.mono{font-family:var(--mono)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.site-header{border-bottom:1px solid var(--border-soft)}
+.site-header .wrap{display:flex;align-items:center;justify-content:space-between;gap:14px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--text-primary);font:600 14px var(--mono)}
+.brand span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar{width:34px;height:34px;border-radius:50%;border:1px solid var(--border);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.25);flex:none}
+.hdr-right{display:flex;align-items:center;gap:18px;font:12px var(--mono);color:var(--text-tertiary);flex:none}
+.social{display:flex;gap:12px;align-items:center}
+.social a{color:var(--text-secondary);text-decoration:none}.social a:hover{color:var(--accent)}
+@media(max-width:560px){.meta-date{display:none}.brand{font-size:12px}}
+@media(max-width:380px){.handle{display:none}}
+</style>
+<header class="site-header"><div class="wrap">
+  <a class="brand" href="https://leveragevolatilitylife.github.io/"><img class="avatar" alt="" src="data:image/jpeg;base64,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"><span>Yung's Journey to FIRE｜Investing with Leverage &amp; Volatility</span></a>
+  <div class="hdr-right"><span class="meta-date">LEVERAGED B&amp;H · BACKTEST</span>
+    <div class="social"><a href="https://www.instagram.com/leverage_volatility_life/">IG</a><a href="https://www.threads.net/@leverage_volatility_life">Threads</a><span class="handle">@leverage_volatility_life</span></div></div>
+</div></header>
+
+<style>
+.intro{padding:26px 0 18px}
+.crumb{font:12px var(--mono);color:var(--text-tertiary);text-decoration:none}.crumb:hover{color:var(--accent)}
+.eyebrow{font:13px var(--mono);color:var(--accent);margin:14px 0 6px}
+h1{font:900 clamp(26px,4.5vw,42px)/1.15 var(--sans);color:var(--heading);margin:0}
+h1 small{display:block;font:600 .42em var(--en);color:var(--text-secondary);margin-top:8px;letter-spacing:.01em}
+.lead{color:var(--text-secondary);max-width:820px;margin:12px 0 0;font-size:14.5px}
+</style>
+<section class="wrap intro">
+  <a class="crumb" href="https://leveragevolatilitylife.github.io/">← 回到入口</a>
+  <p class="eyebrow">質押 · 外幣融資 · 固定槓桿</p>
+  <h1>槓桿存股回測平台<small>Leveraged Buy &amp; Hold Backtester — Share Pledge &amp; FX Margin Loan</small></h1>
+  <p class="lead">把標的當抵押品借錢（台股用元大證金質押、美股用 IB 外幣融資），再用借款回買同一個標的，長期維持固定槓桿。這裡比較借款幣別、再平衡頻率與槓桿倍數，對報酬、回撤、利息與追繳的影響。</p>
+</section>
+
+<style>
+.layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:22px;align-items:start;padding-bottom:40px}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+.side{background:var(--bg-panel);border:1px solid var(--border);border-radius:6px;padding:18px 18px 8px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}
+@media(max-width:900px){.side{position:static;max-height:none}}
+.side::-webkit-scrollbar{width:8px}.side::-webkit-scrollbar-thumb{background:rgba(var(--accent-rgb),.35);border-radius:4px}
+.grp{border-top:1px solid var(--border-soft);padding:12px 0 10px}.grp:first-child{border-top:0;padding-top:0}
+.grp h3{font:600 12px var(--mono);color:var(--accent);margin:0 0 10px}
+.f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.f label,.lbl{font-size:12.5px;color:var(--text-secondary)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input[type=number],input[type=date],select{width:100%;background:#0c1218;border:1px solid var(--border);border-radius:4px;padding:8px 9px;font:14px var(--mono);min-height:38px}
+select{font-family:var(--sans)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.seg{display:flex;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.seg button{flex:1;background:transparent;border:0;border-left:1px solid var(--border);padding:8px 4px;font:12.5px var(--mono);color:var(--text-secondary);cursor:pointer;min-height:38px}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:rgba(var(--accent-rgb),.16);color:var(--accent)}
+.hint{font-size:11.5px;color:var(--text-tertiary);line-height:1.5}
+.levbox{display:flex;align-items:baseline;justify-content:space-between}
+.levbox b{font:600 22px var(--mono);color:var(--accent)}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{background:transparent;border:1px solid var(--border);border-radius:3px;padding:3px 8px;font:11px var(--mono);color:var(--text-secondary);cursor:pointer}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.upl{font-size:12px}
+.hide{display:none!important}
+</style>
+<main class="wrap layout">
+<aside class="side" id="side">
+  <div class="grp">
+    <h3>01 抵押品</h3>
+    <div class="f"><label for="asset">標的或策略</label>
+      <select id="asset">
+        <optgroup label="台股｜元大證金質押">
+          <option value="0050">0050 元大台灣50</option><option value="00713">00713 高息低波</option><option value="2330">2330 台積電</option><option value="2546">2546 根基</option>
+        </optgroup>
+        <optgroup label="美股｜IB 外幣融資">
+          <option value="SPY">SPY 標普500</option><option value="QQQ">QQQ 那斯達克100</option>
+        </optgroup>
+        <optgroup label="策略｜IB 外幣融資">
+          <option value="TAIL">Strategic Tail Risk（VTS）</option>
+        </optgroup>
+        <optgroup label="自訂"><option value="CUSTOM">上傳 CSV…</option></optgroup>
+      </select></div>
+    <div class="f hide" id="customBox">
+      <input type="file" id="csvFile" accept=".csv,.txt" class="upl">
+      <div class="row2"><select id="customCcy"><option value="TWD">台幣計價（質押）</option><option value="USD">美元計價（外幣融資）</option></select>
+      <select id="customKind"><option value="auto">自動判斷</option><option value="ret">日報酬</option><option value="px">價格</option></select></div>
+      <span class="hint">兩欄：日期, 數值（價格或日報酬，含息與否依你的資料）。只在這個瀏覽器使用，不會上傳。</span>
+      <span class="hint" id="customMsg"></span>
+    </div>
+    <p class="hint" id="assetNote"></p>
+  </div>
+
+  <div class="grp">
+    <h3>02 回測期間</h3>
+    <div class="row2"><div class="f"><label for="start">開始</label><input type="date" id="start"></div><div class="f"><label for="end">結束</label><input type="date" id="end"></div></div>
+    <div class="presets"><button class="chip" data-y="all">全部</button><button class="chip" data-y="10">近 10 年</button><button class="chip" data-y="5">近 5 年</button><button class="chip" data-y="3">近 3 年</button></div>
+  </div>
+
+  <div class="grp">
+    <h3>03 槓桿與再平衡</h3>
+    <div class="f"><div class="levbox"><label for="lev">目標槓桿（總市值 ÷ 自有淨值）</label><b id="levOut">2.00x</b></div>
+      <input type="range" id="lev" min="1" max="3" step="0.05" value="2">
+      <span class="hint" id="levHint"></span></div>
+    <div class="f"><label for="reb">再平衡</label>
+      <select id="reb"><option value="none">不再平衡（只在追繳時減碼）</option><option value="daily">每日</option><option value="weekly">每週</option><option value="monthly" selected>每月</option><option value="quarterly">每季</option><option value="yearly">每年</option><option value="band">區間：超出上下限才調回</option></select></div>
+    <div class="row2" id="bandBox">
+      <div class="f"><label for="bandA" id="bandALbl">維持率下限 %</label><input type="number" id="bandA" step="1"></div>
+      <div class="f"><label for="bandB" id="bandBLbl">維持率上限 %</label><input type="number" id="bandB" step="1"></div>
+    </div>
+  </div>
+
+  <div class="grp">
+    <h3>04 借款</h3>
+    <div id="twLoan">
+      <div class="f"><label for="twRate">質押借款年利率 %</label><input type="number" id="twRate" step="0.01" value="3.92"><span class="hint">預設為元大證金 2026-07 起專案利率，請改成你的實際利率。全期固定。</span></div>
+      <div class="f"><label for="callMR">追繳維持率 %</label><input type="number" id="callMR" step="1" value="140"><span class="hint">收盤維持率低於此值，即賣股還款回到目標槓桿。</span></div>
+    </div>
+    <div id="usLoan">
+      <div class="f"><span class="lbl">借款幣別</span><div class="seg" id="ccySeg"><button data-c="USD">美元</button><button data-c="CHF">瑞郎</button><button data-c="JPY">日圓</button></div></div>
+      <div class="f"><label for="rateMode">融資利率</label>
+        <select id="rateMode"><option value="pro" selected>IBKR Pro 分級（自動）</option><option value="lite">IBKR Lite（基準 +2.5%）</option><option value="manual">自訂利差</option></select>
+        <span class="hint" id="rateHint"></span></div>
+      <div class="f" id="spreadBox"><label for="spread">利差（基準利率 + %）</label><input type="number" id="spread" step="0.05" value="1.5"></div>
+      <div class="f"><label for="mm">維持保證金 %（權益 ÷ 市值）</label><input type="number" id="mm" step="1" value="25"><span class="hint" id="mmHint"></span></div>
+    </div>
+  </div>
+
+  <div class="grp">
+    <h3>05 成本與股利</h3>
+    <div class="row2"><div class="f"><label for="buyCost">買進成本 %</label><input type="number" id="buyCost" step="0.001"></div><div class="f"><label for="sellCost">賣出成本 %</label><input type="number" id="sellCost" step="0.001"></div></div>
+    <div class="f"><label for="divMode">股利</label><select id="divMode"><option value="reinvest">再投入（買回同一標的）</option><option value="repay">先還借款</option></select></div>
+    <div class="row2" id="usDiv"><div class="f"><label for="divYield">估計殖利率 %</label><input type="number" id="divYield" step="0.1"></div><div class="f"><label for="whTax">股息預扣稅 %</label><input type="number" id="whTax" step="1" value="30"></div></div>
+    <span class="hint" id="divHint"></span>
+  </div>
+
+  <div class="grp">
+    <h3>06 顯示</h3>
+    <div class="f" id="repBox"><span class="lbl">計價幣別</span><div class="seg" id="repSeg"><button data-r="native">美元</button><button data-r="TWD">台幣</button></div><span class="hint">台幣換算需匯率資料，起點會自動移到 2014-01-02 之後。</span></div>
+    <div class="row2"><div class="f"><label for="capital">初始自有資金</label><input type="number" id="capital" step="10000" value="1000000"></div><div class="f"><label for="rf">無風險利率 %</label><input type="number" id="rf" step="0.1" value="1.5"></div></div>
+  </div>
+</aside>
+
+<style>
+.res{display:flex;flex-direction:column;gap:18px}
+.card{background:var(--bg-panel);border:1px solid var(--border);border-radius:6px;padding:22px 24px}
+@media(max-width:600px){.card{padding:16px}.wrap{padding:0 14px}}
+.card h2{font:700 17px var(--sans);color:var(--heading);margin:0 0 4px}
+.card .sub{font-size:13px;color:var(--text-secondary);margin:0 0 14px}
+.status{font:12px var(--mono);color:var(--text-tertiary);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.status b{color:var(--text-secondary);font-weight:500}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:6px;overflow:hidden}
+@media(max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--bg-panel);padding:14px 16px}
+.kpi .k{font-size:12px;color:var(--text-secondary)}
+.kpi .v{font:600 24px/1.25 var(--mono);color:var(--text-primary);margin-top:2px}
+.kpi .c{font:11.5px var(--mono);color:var(--text-tertiary);margin-top:2px}
+.kpi.hl .v{color:var(--accent)}
+.neg{color:var(--coral)!important}.pos{color:var(--text-primary)}
+.chartbox{position:relative;height:340px}
+.chartbox.sm{height:230px}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.tools .seg{width:auto}.tools .seg button{padding:5px 10px;min-height:30px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font:12px var(--mono);color:var(--text-secondary);margin-bottom:8px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+</style>
+<section class="res" id="res">
+  <div class="status" id="status"><span>資料載入中…</span><span></span></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card">
+    <h2 id="eqTitle">淨值走勢</h2>
+    <p class="sub" id="eqSub"></p>
+    <div class="tools"><div class="seg" id="scaleSeg"><button data-s="log" aria-pressed="true">對數</button><button data-s="linear">線性</button></div></div>
+    <div class="legend" id="eqLegend"></div>
+    <div class="chartbox"><canvas id="cEq"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2>回撤</h2>
+    <p class="sub">自前高的跌幅。槓桿放大的是回撤，不只是報酬。</p>
+    <div class="chartbox sm"><canvas id="cDd"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2 id="lvTitle">實際槓桿與維持率</h2>
+    <p class="sub" id="lvSub"></p>
+    <div class="chartbox sm"><canvas id="cLv"></canvas></div>
+  </div>
+</section>
+</main>
+
+<style>
+.full{padding-bottom:22px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--border-soft);white-space:nowrap}
+th{font:500 11.5px var(--mono);color:var(--text-tertiary);text-align:right;border-bottom:1px solid var(--border)}
+th:first-child,td:first-child{text-align:left}
+td{font-family:var(--mono)}
+td:first-child{font-family:var(--sans);color:var(--text-secondary)}
+tr.me td{background:rgba(var(--accent-rgb),.08)}tr.me td:first-child{color:var(--accent)}
+tbody tr:hover td{background:var(--bg-panel-hover)}
+.bar{display:inline-block;height:8px;border-radius:2px;vertical-align:middle;margin-left:6px}
+.evlist{max-height:260px;overflow:auto;font:12.5px var(--mono);color:var(--text-secondary)}
+.evlist div{padding:6px 0;border-bottom:1px solid var(--border-soft)}
+.evlist b{color:var(--coral);font-weight:500;margin-right:10px}
+</style>
+<section class="wrap full">
+  <div class="res">
+    <div class="card">
+      <h2 id="cmpTitle">借款方式比較</h2>
+      <p class="sub" id="cmpSub"></p>
+      <div class="scroll"><table id="tCmp"></table></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>槓桿倍數敏感度</h2>
+        <p class="sub">同一組設定，只改目標槓桿。報酬先升後降的轉折點，大約就是這段歷史的最佳倍數。</p>
+        <div class="legend"><span><i style="background:var(--accent)"></i>年化報酬</span><span><i style="background:var(--coral)"></i>最大回撤</span><span><i style="background:var(--blue)"></i>Sharpe（右軸）</span></div>
+        <div class="chartbox"><canvas id="cSw"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>再平衡頻率比較</h2>
+        <p class="sub">同一槓桿、同一借款方式，只改再平衡方式。</p>
+        <div class="scroll"><table id="tReb"></table></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>逐年報酬</h2>
+        <p class="sub">* 表示首尾不完整年度。</p>
+        <div class="scroll"><table id="tYr"></table></div>
+      </div>
+      <div class="card">
+        <h2>融資成本與追繳紀錄</h2>
+        <p class="sub" id="costSub"></p>
+        <div class="chartbox sm"><canvas id="cCost"></canvas></div>
+        <div class="evlist" id="events"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.prose{font-size:14.5px;color:var(--text-secondary)}
+.prose h3{font:700 15px var(--sans);color:var(--heading);margin:18px 0 6px}
+.prose ul{padding-left:20px;margin:6px 0}
+.prose li{margin:3px 0}
+.prose code{font:12.5px var(--mono);background:#0c1218;border:1px solid var(--border);border-radius:3px;padding:1px 5px;color:var(--text-primary)}
+details summary{cursor:pointer;font:600 15px var(--sans);color:var(--heading);list-style:none}
+details summary::before{content:'+ ';font-family:var(--mono);color:var(--accent)}
+details[open] summary::before{content:'− '}
+</style>
+<section class="wrap full">
+  <div class="card prose">
+    <details>
+      <summary>計算方式與資料來源</summary>
+      <h3>每日流程（收盤到收盤）</h3>
+      <ul>
+        <li><b>建倉：</b>自有資金 E 先買進標的，再借 (L−1)×E 回買同一標的，總市值 A＝L×E。借款買進的部分計買進成本。</li>
+        <li><b>計息：</b>借款餘額每日按日曆天數累計利息（利息併入借款，不另外付現），用前一日的利率。</li>
+        <li><b>IB 融資利率：</b>依 IBKR 公告方式計算：基準利率為負時以 0 計，再加分級利差，借款餘額跨級時分段加權。Pro 分級（借款幣別計）：美元 10 萬／100 萬／5,000 萬、瑞郎 9 萬／90 萬／4,600 萬、日圓 1,100 萬／1.14 億／57 億，利差依序 1.5%／1%／0.75%／0.5%（最高級最低 0.75%）；Lite 一律基準 +2.5%。全期套用 2026-12 公告的級距，未反映 IB 過去調整利差與級距的紀錄，也未計大額借款的 1% 附加費。</li>
+        <li><b>基準利率的近似：</b>IB 實際用美元 Fed Funds Effective、瑞郎 SARON 與 IB 自算的日圓基準。這裡用聯準會目標區間中點、SNB 與 BOJ 政策利率代替，平時差距多在 0.1 個百分點以內。</li>
+        <li><b>匯率：</b>外幣借款以外幣記帳，每日依匯率換算成美元；借款幣別升值＝債務變重，計入匯率損益。</li>
+        <li><b>股利：</b>台股用實際除息金額（除息日入帳）；美股用估計殖利率扣預扣稅後逐日均攤。可選再投入或先還款。</li>
+        <li><b>追繳：</b>台股看維持率＝市值÷借款（L 倍對應 L/(L−1)）；美股看權益比＝權益÷市值。收盤跌破門檻就賣股還款，回到目標槓桿，並計賣出成本。盤中跌破不會被看到，實際追繳可能更早發生。</li>
+        <li><b>再平衡：</b>固定頻率在新週期的第一個交易日收盤調回目標槓桿；「區間」只在實際槓桿超出上下限時調回。漲多會加借、跌多會賣股還款。</li>
+      </ul>
+      <h3>資料</h3>
+      <ul>
+        <li><b>台股價格：</b><code>stock-data-collection</code>（data 分支）的 Stock_data_collection.xlsx，2015-04-08 起（00713 自 2017-09-28 上市日起）。</li>
+        <li><b>台股股利：</b>由 <code>MPT-allocation-backtester</code> 的 multi_strategy_data.xlsx「還原」欄反推除息金額；2546 用已核對過的除權息表，2026-08-10 股票股利 0.12 股以除權日收盤價折算。</li>
+        <li><b>美股：</b>SPY（1995 起）、QQQ（2003 起）為收盤價，不含息。</li>
+        <li><b>Strategic Tail Risk：</b>multi_strategy_data.xlsx 的 1 倍日報酬，使用台股交易日曆，美股獨有的交易日沒有計入。</li>
+        <li><b>匯率與利率：</b>Forex_Historical_Data.xlsx 的 USD/JPY、CHF/USD、USD/TWD 與 BOJ、SNB 利率；美元基準利率為 FOMC 目標利率（2015-12 起取自輪動回測工作台的 fed_rates.json，之前為手動整理），決議次日生效。</li>
+      </ul>
+      <h3>沒有算進去的</h3>
+      <ul>
+        <li>盤中價格、質押設定費與手續費、借款最低費用、券商分級利率、股利所得稅與二代健保、美股資本利得的稅務差異。</li>
+        <li>質押可借成數上限（例如 ETF 最多借市值六成）與 IB 對個別標的或策略持股的較高保證金要求，請用上方參數自行調整。</li>
+      </ul>
+    </details>
+  </div>
+</section>
+
+<style>
+.site-footer{border-top:1px solid var(--border-soft);padding:22px 0 34px;font:12px var(--mono);color:var(--text-tertiary)}
+.site-footer .wrap{display:flex;flex-direction:column;gap:8px}
+.site-footer nav{display:flex;flex-wrap:wrap;gap:16px}
+.site-footer a{color:var(--text-secondary);text-decoration:none}.site-footer a:hover{color:var(--accent)}
+</style>
+<footer class="site-footer"><div class="wrap">
+  <nav><a href="https://leveragevolatilitylife.github.io/">入口</a><a href="https://leveragevolatilitylife.github.io/TWN-Investment-Notes/">投資筆記</a><a href="https://leveragevolatilitylife.github.io/TWN-Stocks-Rotation-Strategy/">波動率輪換策略儀表板</a><a href="https://leveragevolatilitylife.github.io/TWN-rotation-strategy-backtester/">輪動策略回測工作台</a></nav>
+  <p style="margin:0">本網站與所連結頁面之內容僅為個人資料整理與策略追蹤工具，不構成任何投資建議。</p>
+  <p style="margin:0" id="dataStamp"></p>
+</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
