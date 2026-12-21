@@ -47,6 +47,7 @@ jobs:
       - name: 下載公開 repo 的資料
         run: |
           set -e
+          mkdir -p src
           curl -fsSL -o src/multi_strategy_data.xlsx https://raw.githubusercontent.com/leveragevolatilitylife/MPT-allocation-backtester/main/multi_strategy_data.xlsx
           curl -fsSL -o src/fed_rates.json https://raw.githubusercontent.com/leveragevolatilitylife/TWN-rotation-strategy-backtester/main/src/data/fed_rates.json
       - uses: actions/setup-python@v5
