@@ -153,13 +153,13 @@ function compute() {
   rows.push({ name: '1x 不借款', me: false, m: mb, o: { cumInt: [0], cumFx: [0], calls: 0, n: 1, twr: o.bh } });
   const extraSets = [];
   if (tw) {
-    for (const dr of [-1, 0, 1]) {
+    for (const dr of [-2, -1, 0, 1, 2]) {
       const r = Math.max(0, p.twRate + dr);
       const oo = dr === 0 ? o : E.run(data, params({ twRate: r }));
-      rows.push(rowOf(`質押 ${r.toFixed(2)}%`, oo, dr === 0));
+      rows.push(rowOf(`質押 ${r.toFixed(2)}%${dr ? `（${dr > 0 ? '+' : '−'}${Math.abs(dr)}%）` : '（目前）'}`, oo, dr === 0));
     }
     $('cmpTitle').textContent = '質押利率敏感度';
-    $('cmpSub').textContent = '同樣的槓桿與再平衡，借款利率上下各 1 個百分點。台股質押全期用固定利率，實際利率會隨央行與券商方案變動。';
+    $('cmpSub').textContent = '同樣的槓桿與再平衡，借款利率上下各 1、2 個百分點（最低 0%）。台股質押全期用固定利率，實際利率會隨央行與券商方案變動。';
   } else {
     for (const c of ['USD', 'CHF', 'JPY']) {
       const oo = c === st.ccy ? o : E.run(data, params({ loanCcy: c }));
