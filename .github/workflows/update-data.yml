@@ -9,7 +9,7 @@
 #   3. push 修改 scripts/ 或本 workflow 時
 # 需要 Secret「DATA_REPO_TOKEN」：fine-grained PAT，對 stock-data-collection 有 Contents: Read。
 # 有變動才 commit data.json 到 main，並用 GitHub Actions 部署 Pages（Settings → Pages → Source 選「GitHub Actions」）。
-# push 網頁檔案（index.html、app.js、engine.js）到 main 也會重新部署。
+# 每次執行（非 dry_run）都會重新部署 Pages，資料沒變也一樣，確保網站一定是最新的 main。
 name: update-data
 on:
   workflow_dispatch:
@@ -41,7 +41,7 @@ jobs:
           repository: leveragevolatilitylife/stock-data-collection
           ref: data
           path: src/sdc
-          token: ${{ secrets.DATA_REPO_TOKEN }}
+          token: ${{ secrets.DATA_REPO_TOKEN || github.token }}
           fetch-depth: 1
         continue-on-error: true   # 沒設 token 時仍可部署網頁（沿用 repo 內的 data.json）
       - name: 下載公開 repo 的資料
@@ -84,11 +84,11 @@ jobs:
         if: inputs.dry_run == 'true'
         with: { name: data-json, path: data.json }
       - name: 準備網站檔案
-        if: inputs.dry_run != 'true' && (steps.run.outputs.changed == 'true' || github.event_name == 'push')
+        if: inputs.dry_run != 'true'
         run: mkdir -p _site && cp index.html app.js engine.js data.json _site/
       - uses: actions/upload-pages-artifact@v3
-        if: inputs.dry_run != 'true' && (steps.run.outputs.changed == 'true' || github.event_name == 'push')
+        if: inputs.dry_run != 'true'
         with: { path: _site }
       - id: deploy
         uses: actions/deploy-pages@v4
-        if: inputs.dry_run != 'true' && (steps.run.outputs.changed == 'true' || github.event_name == 'push')
+        if: inputs.dry_run != 'true'
