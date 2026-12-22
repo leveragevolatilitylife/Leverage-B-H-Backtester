@@ -192,6 +192,8 @@ function compute() {
 
   // 壓力測試
   stress(p, o, tw);
+  last = { p, o, m, tw };
+  renderExport();
 
   // 淨值圖
   const idx = sample(n), labels = idx.map(k => ymd(o.days[k]));
@@ -350,6 +352,138 @@ function stress(p, o, tw) {
 }
 $('sFromSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.sFrom = b.dataset.f; schedule(); });
 
+
+/* ---------- 輸出 CSV 與回測設定 ---------- */
+let last = null;
+const EX_CHECKS = ['exBh', 'exNav', 'exLev', 'exMr', 'exRate'];
+const RATE_MODE = { pro: 'IBKR Pro 分級（基準＋分級利差，基準負值以 0 計）', lite: 'IBKR Lite（基準＋2.5%）', manual: '自訂利差' };
+const INT_MODE = { cap: '不還，到期併入借款（買借死）', sell: '到期賣股付息', cash: '到期用外部現金付息' };
+const BENCH = { USD: '聯準會目標利率中點', CHF: 'SNB 政策利率', JPY: 'BOJ 政策利率' };
+function localStamp() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; }
+function bandText(tw) { const A = +$('bandA').value, B = +$('bandB').value; return tw ? `維持率 ${Math.min(A, B)}–${Math.max(A, B)}%` : `槓桿 ${Math.min(A, B)}–${Math.max(A, B)}x`; }
+function autoName(p, tw) {
+  const code = st.asset === 'CUSTOM' ? 'Custom' : st.asset === 'TAIL' ? 'Strategic Tail Risk' : st.asset;
+  const loan = tw ? `質押${p.twRate}%` : `${p.loanCcy}融資${p.rateMode === 'pro' ? 'Pro' : p.rateMode === 'lite' ? 'Lite' : '+' + p.spread[p.loanCcy] + '%'}`;
+  const reb = p.reb === 'band' ? (tw ? `區間${Math.min(+$('bandA').value, +$('bandB').value)}-${Math.max(+$('bandA').value, +$('bandB').value)}%` : `區間${Math.min(+$('bandA').value, +$('bandB').value)}-${Math.max(+$('bandA').value, +$('bandB').value)}x`) : REB_NAME[p.reb];
+  const im = p.intMode === 'cap' ? '' : p.intMode === 'sell' ? ' 賣股付息' : ' 外部付息';
+  return `${code} ${p.lev.toFixed(2)}x ${loan} ${reb}${im}${p.report === 'TWD' && !tw ? ' TWD' : ''}`;
+}
+function settingsRows() {
+  const { p, o, m, tw } = last, a = data.assets[st.asset], n = o.n;
+  let rs = 0; for (let k = 0; k < n; k++) rs += o.rate[k];
+  const rows = [
+    ['平台', "Leverage B&H Backtester（leveragevolatilitylife.github.io/Leverage-B-H-Backtester）"],
+    ['匯出時間', localStamp()], ['資料更新至', data.updated],
+    ['標的', `${a.name}（${st.asset}）`], ['標的資料', a.note || ''],
+    ['計價幣別', o.ccy === 'TWD' ? '台幣' : '美元'],
+    ['回測期間', `${ymd(o.days[0])} → ${ymd(o.days[n - 1])}（${n} 個交易日）`],
+    ...(() => { const ex = exportSeries(), k = ex.days.length; return k && (ex.days[0] !== o.days[0] || k !== n) ? [['輸出期間', `${ymd(ex.days[0])} → ${ymd(ex.days[k - 1])}（${k} 個台股交易日；進場時的持倉狀態延續自回測起點）`]] : []; })(),
+    ['目標槓桿', `${p.lev.toFixed(2)}x` + (tw && p.lev > 1 ? `（維持率 ${(p.lev / (p.lev - 1) * 100).toFixed(0)}%）` : !tw && p.lev > 1 ? `（權益比 ${(100 / p.lev).toFixed(1)}%）` : '')],
+    ['借款方式', tw ? '元大證金質押' : `IB 外幣融資，借 ${CCY_NAME[p.loanCcy]}（${p.loanCcy}）`],
+    ['借款利率', tw ? `固定年利率 ${p.twRate}%` : `${RATE_MODE[p.rateMode]}；基準＝${BENCH[p.loanCcy]}${p.rateMode === 'manual' ? `；利差 +${p.spread[p.loanCcy]}%` : ''}`],
+    ['平均借款利率', `${(rs / n).toFixed(3)}%`],
+    ['付息方式', `${INT_MODE[p.intMode]}；${tw ? `每 ${p.intCycle} 個月結算` : 'IB 每月入帳'}`],
+    ['再平衡', p.reb === 'band' ? `區間：${bandText(tw)} 超出才調回目標` : p.reb === 'none' ? '不再平衡（只在追繳時減碼）' : `${REB_NAME[p.reb]}（新週期第一個交易日收盤調回目標）`],
+    [tw ? '追繳維持率' : '維持保證金', tw ? `${p.callMR}%（收盤跌破即賣股還款回目標槓桿）` : `${p.mm}%（權益比低於此值即賣股還款回目標槓桿）`],
+    ['交易成本', `買進 ${p.buyCost}%／賣出 ${p.sellCost}%`],
+    ['股利', (p.divMode === 'repay' ? '先還借款' : '再投入') + (a.r ? '（策略報酬已含配息）' : tw ? '（實際除息金額）' : st.asset === 'CUSTOM' ? '（自訂資料不另計）' : `；估計殖利率 ${p.divYield}%、預扣稅 ${p.whTax}%`)],
+    ['初始自有資金', `${p.capital}`],
+    ['報酬口徑', '時間加權日報酬（外部付息不算報酬）；第一列為進場日，報酬為 0'],
+    ['日期對齊', $('exAlign').selectedOptions[0].textContent],
+    ['數值格式', $('exFmt').value === 'pct' ? '百分比' : '小數'],
+    ['結果：年化報酬', pct(m.cagr, 2)], ['結果：年化波動', pct(m.vol, 2)], ['結果：最大回撤', pct(m.mdd, 2)],
+    ['結果：Sharpe', `${num(m.sharpe)}（無風險利率 ${$('rf').value}%）`],
+    ['結果：追繳／再平衡次數', `${o.calls}／${o.rebs}`],
+  ];
+  return rows;
+}
+function exportSeries() {
+  const { p, o, tw } = last, n = o.n, align = $('exAlign').value;
+  const cols = { r: [], bh: [], nav: [], lev: [], mr: [], rate: [] };
+  let days = Array.from(o.days);
+  let idx = days.map((_, k) => k);
+  if (align !== 'native' && !tw) {
+    const cal = data.assets['0050'].d.filter(d => d >= o.days[0] && d <= o.days[n - 1] + (align === 'tw1' ? 4 : 0));
+    const out = []; let j = 0;
+    for (const t of cal) { // 同日：取 ≤ t 的最後一筆；下一日：取 < t 的最後一筆
+      while (j + 1 < n && (align === 'tw' ? o.days[j + 1] <= t : o.days[j + 1] < t)) j++;
+      if (align === 'tw' ? o.days[j] <= t : o.days[j] < t) out.push([t, j]);
+    }
+    days = out.map(x => x[0]); idx = out.map(x => x[1]);
+  }
+  for (let i = 0; i < days.length; i++) {
+    const k = idx[i], k0 = i ? idx[i - 1] : k;
+    cols.r.push(i ? o.twr[k] / o.twr[k0] - 1 : 0);
+    cols.bh.push(i ? o.bh[k] / o.bh[k0] - 1 : 0);
+    cols.nav.push(o.twr[k] / o.twr[idx[0]]);
+    cols.lev.push(o.lev[k]); cols.mr.push(tw ? o.mr[k] * 100 : (o.A[k] > 0 ? (o.A[k] - o.D[k]) / o.A[k] * 100 : 0)); cols.rate.push(o.rate[k]);
+  }
+  return { days, cols };
+}
+const csvCell = v => { const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+function buildCSV(withSettings) {
+  const { tw } = last, name = ($('exName').value || '').trim() || autoName(last.p, tw);
+  const { days, cols } = exportSeries(), pctFmt = $('exFmt').value === 'pct';
+  const fr = x => isFinite(x) ? (pctFmt ? (x * 100).toFixed(6) : x.toFixed(8)) : '';
+  const hdr = ['Date', name], use = [['r', fr]];
+  if ($('exBh').checked) { hdr.push(`${data.assets[st.asset].name} 1x`); use.push(['bh', fr]); }
+  if ($('exNav').checked) { hdr.push(`${name} 淨值`); use.push(['nav', x => x.toFixed(6)]); }
+  if ($('exLev').checked) { hdr.push(`${name} 實際槓桿`); use.push(['lev', x => isFinite(x) ? x.toFixed(4) : '']); }
+  if ($('exMr').checked) { hdr.push(`${name} ${tw ? '維持率%' : '權益比%'}`); use.push(['mr', x => isFinite(x) ? x.toFixed(2) : '']); }
+  if ($('exRate').checked) { hdr.push(`${name} 借款利率%`); use.push(['rate', x => x.toFixed(4)]); }
+  const lines = [hdr.map(csvCell).join(',')];
+  for (let i = 0; i < days.length; i++) lines.push([ymd(days[i]), ...use.map(([c, f]) => f(cols[c][i]))].join(','));
+  if (withSettings) { lines.push(''); lines.push('# 回測設定,'); for (const [k, v] of settingsRows()) lines.push(`${csvCell('# ' + k)},${csvCell(v)}`); }
+  return { text: lines.join('\n'), rows: days.length, name };
+}
+function configJSON() {
+  const { p, tw } = last;
+  const readable = {}; for (const [k, v] of settingsRows()) readable[k] = v;
+  const params = { ...p, startDate: ymd(p.start), endDate: ymd(p.end) };
+  return JSON.stringify({ platform: 'Leverage B&H Backtester', version: 1, exported: localStamp(), dataUpdated: data.updated, seriesName: ($('exName').value || '').trim() || autoName(p, tw), settings: readable, params, ui: snapshot() }, null, 2);
+}
+function renderExport() {
+  if (!last) return;
+  const { tw } = last;
+  $('exName').placeholder = autoName(last.p, tw);
+  $('exAlign').disabled = tw;
+  $('exAlignHint').textContent = tw ? '台股標的本來就是台股交易日。'
+    : $('exAlign').value === 'native' ? '美股交易日；放進以台股交易日為主的回測平台前，建議選台股交易日對齊。'
+    : $('exAlign').value === 'tw' ? '美股假日或台股假日之間的報酬會複利合併到下一個台股交易日。同一個日期的美股收盤其實晚於台股收盤。'
+    : '每個台股交易日只放進「前一個美股交易日以前」的報酬，對應台股收盤時實際已知的資訊，避免日期造成的前視。';
+  if (!tw && $('exAlign').value !== 'native' && last.o.days[0] < data.assets['0050'].d[0])
+    $('exAlignHint').textContent += ` 台股交易日曆從 ${ymd(data.assets['0050'].d[0])} 開始，若要從那天以目標槓桿進場，請把回測開始日改成同一天。`;
+  const rows = settingsRows();
+  $('exSettings').textContent = rows.map(([k, v]) => `${k}：${v}`).join('\n');
+  const c = buildCSV(false), ls = c.text.split('\n');
+  $('exPreview').textContent = (ls.length > 9 ? [...ls.slice(0, 5), '…', ...ls.slice(-3)] : ls).join('\n') + `\n\n共 ${c.rows} 列`;
+}
+function fileBase() { const { p } = last, d = new Date(), z = x => String(x).padStart(2, '0'); return `lev_bh_${st.asset}_${p.lev.toFixed(2)}x_${p.loanCcy}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}`; }
+function download(name, text, type) {
+  try {
+    const url = URL.createObjectURL(new Blob(['\ufeff' + text], { type }));
+    const el = document.createElement('a'); el.href = url; el.download = name; document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    $('exMsg').textContent = `已下載 ${name}。如果沒有開始下載（例如在 Claude 預覽中），請改用「複製」。`;
+  } catch (e) { $('exMsg').textContent = '這個環境不允許下載，請改用「複製」。'; }
+}
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); $('exMsg').textContent = `已複製${what}。`; }
+  catch (e) { $('exMsg').textContent = '瀏覽器不允許寫入剪貼簿，請改用下載。'; }
+}
+$('exDl').addEventListener('click', () => { if (last) download(fileBase() + '.csv', buildCSV(true).text, 'text/csv;charset=utf-8'); });
+$('exCopy').addEventListener('click', () => { if (last) copy(buildCSV(true).text, ' CSV（含回測設定）'); });
+$('exDlCfg').addEventListener('click', () => { if (last) download(fileBase() + '_settings.json', configJSON(), 'application/json'); });
+$('exCopyCfg').addEventListener('click', () => { if (last) copy(configJSON(), '設定（JSON）'); });
+$('exApply').addEventListener('click', () => {
+  try {
+    const j = JSON.parse($('exImport').value), ui = j.ui || j;
+    if (!restore(ui)) throw new Error(ui && ui.st && ui.st.asset === 'CUSTOM' ? '自訂資料需要重新上傳 CSV' : '找不到對應的標的');
+    syncUI(); compute(); save(); $('exMsg').textContent = `已套用設定${j.exported ? `（匯出於 ${j.exported}）` : ''}。`;
+  } catch (e) { $('exMsg').textContent = '無法套用：' + e.message; }
+});
+for (const id of ['exName', 'exAlign', 'exFmt', ...EX_CHECKS]) $(id).addEventListener('input', () => { renderExport(); save(); });
+
 /* ---------- 自訂 CSV ---------- */
 function parseCSV(text) {
   const rows = [];
@@ -402,12 +536,13 @@ document.querySelector('.presets').addEventListener('click', e => {
 
 /* ---------- 記住設定 ---------- */
 const KEY = 'lev-bh-backtester-v1';
-function snapshot() { const s = { st: { ...st } }; for (const id of fields) s[id] = $(id).value; s.customCcy = $('customCcy').value; return s; }
+function snapshot() { const s = { st: { ...st } }; for (const id of fields) s[id] = $(id).value; s.customCcy = $('customCcy').value; s.ex = { name: $('exName').value, align: $('exAlign').value, fmt: $('exFmt').value }; for (const id of EX_CHECKS) s.ex[id] = $(id).checked; return s; }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch (e) { } }
 function restore(s) {
   if (!s || !s.st || !data.assets[s.st.asset]) return false;
   Object.assign(st, s.st); $('asset').value = st.asset;
   for (const id of fields) if (s[id] != null) $(id).value = s[id];
+  if (s.ex) { $('exName').value = s.ex.name || ''; if (s.ex.align) $('exAlign').value = s.ex.align; if (s.ex.fmt) $('exFmt').value = s.ex.fmt; for (const id of EX_CHECKS) if (s.ex[id] != null) $(id).checked = !!s.ex[id]; }
   return true;
 }
 window.claude?.hot?.snapshot?.(() => snapshot());

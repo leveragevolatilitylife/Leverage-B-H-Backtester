@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>槓桿存股回測平台｜質押與外幣融資</title>
-<meta name="claude:search" content="槓桿存股回測平台：用台股（0050、00713、2330、2546）質押或美股（SPY、QQQ、Strategic Tail Risk）外幣融資取得借款，回買標的維持固定槓桿，比較每日、每月、每季、每年或維持率區間再平衡的結果。可切換美元、瑞郎、日圓借款，看利息、匯率損益、追繳次數、回撤與逐年報酬。深色量化終端機風格，暖陶土色點綴。">
+<meta name="claude:search" content="槓桿存股回測平台：用台股（0050、00713、2330、2546）質押或美股（SPY、QQQ、Strategic Tail Risk）外幣融資取得借款，回買標的維持固定槓桿，比較每日、每月、每季、每年或維持率區間再平衡的結果。可切換美元、瑞郎、日圓借款，看利息、匯率損益、追繳次數、回撤、逐年報酬與壓力測試，並可輸出日報酬 CSV 與回測設定。深色量化終端機風格，暖陶土色點綴。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -312,6 +312,66 @@ tbody tr:hover td{background:var(--bg-panel-hover)}
         <p class="sub" id="costSub"></p>
         <div class="chartbox sm"><canvas id="cCost"></canvas></div>
         <div class="evlist" id="events"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.exgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:22px}
+@media(max-width:900px){.exgrid{grid-template-columns:minmax(0,1fr)}}
+.checks{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--text-secondary)}
+.checks label{display:flex;align-items:center;gap:6px;min-height:32px;cursor:pointer}
+.checks input{accent-color:var(--accent);width:16px;height:16px}
+input[type=text],textarea{width:100%;background:#0c1218;border:1px solid var(--border);border-radius:4px;padding:8px 9px;font:13px var(--mono);color:var(--text-primary)}
+textarea{min-height:90px;resize:vertical}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.btn{background:rgba(var(--accent-rgb),.14);border:1px solid rgba(var(--accent-rgb),.5);color:var(--accent);border-radius:4px;padding:9px 14px;font:13px var(--mono);cursor:pointer;min-height:40px}
+.btn:hover{background:rgba(var(--accent-rgb),.24)}
+.btn.ghost{background:transparent;border-color:var(--border);color:var(--text-secondary)}
+.btn.ghost:hover{border-color:var(--accent);color:var(--accent)}
+.settings{font:12.5px/1.7 var(--mono);color:var(--text-secondary);background:#0c1218;border:1px solid var(--border);border-radius:4px;padding:10px 12px;max-height:300px;overflow:auto;white-space:pre-wrap;margin:0}
+.preview{font:12px/1.6 var(--mono);color:var(--text-secondary);white-space:pre;overflow-x:auto;background:#0c1218;border:1px solid var(--border);border-radius:4px;padding:10px 12px;margin:8px 0 0}
+#exMsg{font:12px var(--mono);color:var(--accent);min-height:18px}
+</style>
+<section class="wrap full">
+  <div class="card" id="export">
+    <h2>輸出報酬序列（CSV）</h2>
+    <p class="sub">把目前這組設定的日報酬序列存成 CSV，可以貼進量化資產配置回測平台的 Strategies 或 Benchmarks 分頁。回測設定會一起寫在 CSV 最後幾列（以 # 開頭，平台讀取時會略過），也可以另存成設定檔，之後匯入就能重現同一組回測。</p>
+    <div class="exgrid">
+      <div>
+        <div class="f"><label for="exName">欄位名稱</label><input type="text" id="exName" maxlength="80"><span class="hint">留空會依設定自動命名。</span></div>
+        <div class="row2">
+          <div class="f"><label for="exAlign">日期對齊</label><select id="exAlign"><option value="native">標的自己的交易日</option><option value="tw">台股交易日（同日）</option><option value="tw1">台股交易日（美股報酬延後一日）</option></select></div>
+          <div class="f"><label for="exFmt">數值格式</label><select id="exFmt"><option value="dec">小數（0.0123）</option><option value="pct">百分比（1.23）</option></select></div>
+        </div>
+        <span class="lbl">附加欄位</span>
+        <div class="checks">
+          <label><input type="checkbox" id="exBh" checked>1x 不借款日報酬</label>
+          <label><input type="checkbox" id="exNav">淨值（初始＝1）</label>
+          <label><input type="checkbox" id="exLev">實際槓桿</label>
+          <label><input type="checkbox" id="exMr">維持率／權益比</label>
+          <label><input type="checkbox" id="exRate">借款利率</label>
+        </div>
+        <p class="hint" id="exAlignHint" style="margin:6px 0 0"></p>
+        <div class="btns">
+          <button class="btn" id="exDl">下載 CSV</button>
+          <button class="btn ghost" id="exCopy">複製 CSV</button>
+          <button class="btn ghost" id="exDlCfg">下載設定檔</button>
+          <button class="btn ghost" id="exCopyCfg">複製設定</button>
+        </div>
+        <div id="exMsg"></div>
+        <details style="margin-top:6px"><summary style="font-size:13.5px">匯入設定</summary>
+          <p class="hint">貼上之前複製或下載的設定檔（JSON），按「套用」即可回到同一組回測參數。</p>
+          <textarea id="exImport" spellcheck="false"></textarea>
+          <div class="btns"><button class="btn ghost" id="exApply">套用</button></div>
+        </details>
+      </div>
+      <div>
+        <span class="lbl">回測設定紀錄</span>
+        <pre class="settings" id="exSettings"></pre>
+        <span class="lbl" style="display:block;margin-top:12px">CSV 預覽</span>
+        <pre class="preview" id="exPreview"></pre>
       </div>
     </div>
   </div>
