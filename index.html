@@ -337,7 +337,7 @@ textarea{min-height:90px;resize:vertical}
 <section class="wrap full">
   <div class="card" id="export">
     <h2>輸出報酬序列（CSV）</h2>
-    <p class="sub">把目前這組設定的日報酬序列存成 CSV，可以貼進量化資產配置回測平台的 Strategies 或 Benchmarks 分頁。回測設定會一起寫在 CSV 最後幾列（以 # 開頭，平台讀取時會略過），也可以另存成設定檔，之後匯入就能重現同一組回測。</p>
+    <p class="sub">把目前這組設定的日報酬序列存成 CSV，可以貼進量化資產配置回測平台的 Strategies 或 Benchmarks 分頁。A 欄是日期（由新到舊），B 欄是槓桿策略日報酬，勾選的附加欄位接在後面；回測設定寫在資料欄右側隔一個空欄的位置，複製 A、B 欄就不會帶到。也可以另存成設定檔，之後匯入就能重現同一組回測。</p>
     <div class="exgrid">
       <div>
         <div class="f"><label for="exName">欄位名稱</label><input type="text" id="exName" maxlength="80"><span class="hint">留空會依設定自動命名。</span></div>

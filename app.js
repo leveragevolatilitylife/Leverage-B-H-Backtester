@@ -388,7 +388,7 @@ function settingsRows() {
     ['交易成本', `買進 ${p.buyCost}%／賣出 ${p.sellCost}%`],
     ['股利', (p.divMode === 'repay' ? '先還借款' : '再投入') + (a.r ? '（策略報酬已含配息）' : tw ? '（實際除息金額）' : st.asset === 'CUSTOM' ? '（自訂資料不另計）' : `；估計殖利率 ${p.divYield}%、預扣稅 ${p.whTax}%`)],
     ['初始自有資金', `${p.capital}`],
-    ['報酬口徑', '時間加權日報酬（外部付息不算報酬）；第一列為進場日，報酬為 0'],
+    ['報酬口徑', '時間加權日報酬（外部付息不算報酬）；日期由新到舊排列，最後一列為進場日，報酬為 0'],
     ['日期對齊', $('exAlign').selectedOptions[0].textContent],
     ['數值格式', $('exFmt').value === 'pct' ? '百分比' : '小數'],
     ['結果：年化報酬', pct(m.cagr, 2)], ['結果：年化波動', pct(m.vol, 2)], ['結果：最大回撤', pct(m.mdd, 2)],
@@ -431,9 +431,12 @@ function buildCSV(withSettings) {
   if ($('exLev').checked) { hdr.push(`${name} 實際槓桿`); use.push(['lev', x => isFinite(x) ? x.toFixed(4) : '']); }
   if ($('exMr').checked) { hdr.push(`${name} ${tw ? '維持率%' : '權益比%'}`); use.push(['mr', x => isFinite(x) ? x.toFixed(2) : '']); }
   if ($('exRate').checked) { hdr.push(`${name} 借款利率%`); use.push(['rate', x => x.toFixed(4)]); }
-  const lines = [hdr.map(csvCell).join(',')];
-  for (let i = 0; i < days.length; i++) lines.push([ymd(days[i]), ...use.map(([c, f]) => f(cols[c][i]))].join(','));
-  if (withSettings) { lines.push(''); lines.push('# 回測設定,'); for (const [k, v] of settingsRows()) lines.push(`${csvCell('# ' + k)},${csvCell(v)}`); }
+  // 日期由新到舊；回測設定放在資料欄右側（隔一個空欄），不佔 A、B 欄
+  const set = withSettings ? [['回測設定', '內容'], ...settingsRows()] : [];
+  const side = i => set.length ? ',,' + (set[i] ? set[i].map(csvCell).join(',') : ',') : '';
+  const lines = [hdr.map(csvCell).join(',') + side(0)];
+  for (let i = days.length - 1, r = 1; i >= 0; i--, r++) lines.push([ymd(days[i]), ...use.map(([c, f]) => f(cols[c][i]))].join(',') + side(r));
+  for (let r = days.length + 1; r < set.length; r++) lines.push(','.repeat(hdr.length) + side(r).slice(1));
   return { text: lines.join('\n'), rows: days.length, name };
 }
 function configJSON() {
