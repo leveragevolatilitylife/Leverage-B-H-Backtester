@@ -29,7 +29,7 @@ USD_HIST = [('1994-11-15', 5.5), ('1995-02-01', 6.0), ('1995-07-06', 5.75), ('19
     ('2007-09-18', 4.75), ('2007-10-31', 4.5), ('2007-12-11', 4.25), ('2008-01-22', 3.5), ('2008-01-30', 3.0),
     ('2008-03-18', 2.25), ('2008-04-30', 2.0), ('2008-10-08', 1.5), ('2008-10-29', 1.0), ('2008-12-16', 0.125)]
 
-# 2546（與 MPT-allocation-backtester 的 update_multi_strategy_data.py 同一套核對結果）：
+# 2546（與 MPT-allocation-backtester 的 build_multi_strategy_data.py 同一套核對結果）：
 #   股價序列在下列日期有提前回溯調整股票股利造成的人為跳動，報酬乘回係數；除息日用現金股利 ÷ 實際除息前價；
 #   2026-08-10 的股票股利 0.12 股未反映在股價，以除權日收盤價計入。新的除權息請補在這三個表。
 FIX_2546 = {'2020-07-13': 1.10, '2023-07-24': 1.035, '2024-07-10': 1.02, '2025-07-29': 1.06}
@@ -133,7 +133,7 @@ def main():
     assets['QQQ'] = dict(name='QQQ 那斯達克100 ETF', ccy='USD', market='US', d=dn(q.index), c=[round(x, 4) for x in q],
                          dyDefault=0.7, note='收盤價（不含息，2003 起）；股息以年化殖利率參數逐日計入')
     tr = num(mp['Strategic  Tail Risk Strategy']).loc['2015-04-09':].fillna(0.0)
-    if a.barometer:  # 與 update_multi_strategy_data.py 相同規則：台股交易日；美股休市＝0；美股有開盤但模型沒資料就停
+    if a.barometer:  # 與 MPT 的 build_multi_strategy_data.py 相同規則：台股交易日；美股休市＝0；美股有開盤但模型沒資料就停
         wb = openpyxl.load_workbook(a.barometer, read_only=True, data_only=True)
         bar = {pd.Timestamp(r[0]).normalize(): float(r[40]) for r in wb['VTS (Strategic Tail Risk)'].iter_rows(values_only=True)
                if len(r) > 40 and hasattr(r[0], 'year') and isinstance(r[40], (int, float)) and not isinstance(r[40], bool)}

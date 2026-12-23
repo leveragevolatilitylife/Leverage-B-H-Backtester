@@ -34,10 +34,10 @@
 
 ## 輸出給 MPT 資料檔的序列（exports）
 
-`multi_strategy_data.xlsx` 裡來自本平台的欄位，每週由 MPT repo 的 workflow 用同一個引擎重算後補上：
+`multi_strategy_data.xlsx` 裡來自本平台的欄位（MPT repo `strategies.yml` 中 `type: lev_preset` 的欄位），每週由 MPT repo 的 workflow 用同一個引擎重算：
 
 1. 在網頁設定好回測，到「輸出報酬序列」按「下載設定檔」。
-2. 把 JSON 放進 `exports/presets/`（檔名用英數字），`seriesName` 要和 `multi_strategy_data.xlsx` Strategies 分頁的欄位標題完全一樣。
+2. 把 JSON 放進 `exports/presets/`（檔名用英數字），再到 MPT repo 的 `strategies.yml` 加一筆 `source: {type: lev_preset, preset: <檔名>}`，`title` 要和設定檔的 `seriesName` 完全一樣。
 3. 每次執行 `update-data` 會依設定檔輸出 `exports/<同檔名>.csv`（A 欄日期新到舊、B 欄日報酬，結束日一律是最新資料）。
 
 目前的設定檔：`00713_2x_pledge_band190-210.json`、`tail_1.5x_chf_band1.3-1.8.json`（由 2026-12-23 的 MPT 資料檔反推，逐日誤差小於 5e-9）。
@@ -49,7 +49,7 @@
   → 週五之前的新除息，要等該檔週更後才會補進來
 - `MPT-allocation-backtester@main` 的 `multi_strategy_data.xlsx`：Strategic Tail Risk 歷史日報酬（每週六）；之後的日子用 `volatility-thermometer-model` 的模型延伸
 - `TWN-rotation-strategy-backtester@main` 的 `src/data/fed_rates.json`：FOMC 決議（2015-12 起）；更早的美元利率寫在 `build_data.py` 的 `USD_HIST`
-- 2546 的除權息是手動核對的表（`FIX_2546`、`DIV_2546`、`STOCK_2546`），新的除權息請補在這三個表（MPT repo 的 `update_multi_strategy_data.py` 有同一份表，兩邊要一起改）
+- 2546 的除權息是手動核對的表（`FIX_2546`、`DIV_2546`、`STOCK_2546`），新的除權息請補在這三個表（MPT repo 的 `scripts/build_multi_strategy_data.py` 有同一份表，兩邊要一起改）
 
 `build_data.py` 會檢查列數、日期遞增、單日價格變動與股利反推合計；驗證不過時不會覆蓋 `data.json`。
 
