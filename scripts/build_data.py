@@ -81,6 +81,7 @@ def main():
     ap.add_argument('--mpt', required=True); ap.add_argument('--fed', required=True); ap.add_argument('--twn', required=True)
     ap.add_argument('--out', default='data.json')
     ap.add_argument('--barometer', default=None, help='Volatility_Barometer_model.xlsx：把 Strategic Tail Risk 延伸到 MPT 資料檔最新日之後')
+    ap.add_argument('--tw-calendar', default=None, help='延伸 Strategic Tail Risk 用的台股日曆（每行一個日期；MPT 的 build_multi_strategy_data.py --dates-out 產生）')
     a = ap.parse_args()
 
     tw = by_date(sheet(a.stock, 'TWN historical data'), 'Date')
@@ -90,9 +91,8 @@ def main():
     jp = by_date(sheet(a.forex, 'BBD-JPY (1995-)'), 'Date')
     ch = by_date(sheet(a.forex, 'BBD-CHF (1995-)'), 'Date')
 
-    # 台股交易日：平日且至少一檔價格有變動（資料檔含週末與假日的重複列）
+    # 台股交易日：至少一檔價格有變動的日子（資料檔含週末與假日的重複列；補班的週六有交易，會保留）
     twp = tw[['IX0001 price', '0050 price', '2330 price', '2546 price', '00713 price']].apply(num)
-    twp = twp[twp.index.dayofweek < 5]
     twp = twp[twp.diff().abs().sum(axis=1) != 0]
 
     assets, log = {}, []
@@ -133,18 +133,22 @@ def main():
     assets['QQQ'] = dict(name='QQQ 那斯達克100 ETF', ccy='USD', market='US', d=dn(q.index), c=[round(x, 4) for x in q],
                          dyDefault=0.7, note='收盤價（不含息，2003 起）；股息以年化殖利率參數逐日計入')
     tr = num(mp['Strategic  Tail Risk Strategy']).loc['2015-04-09':].fillna(0.0)
-    if a.barometer:  # 與 MPT 的 build_multi_strategy_data.py 相同規則：台股交易日；美股休市＝0；美股有開盤但模型沒資料就停
+    if a.barometer:  # 與 MPT 的 build_multi_strategy_data.py 相同規則：美股日報酬依台股日曆複利合併；區間內沒有美股交易日＝0；缺資料就停
         wb = openpyxl.load_workbook(a.barometer, read_only=True, data_only=True)
         bar = {pd.Timestamp(r[0]).normalize(): float(r[40]) for r in wb['VTS (Strategic Tail Risk)'].iter_rows(values_only=True)
                if len(r) > 40 and hasattr(r[0], 'year') and isinstance(r[40], (int, float)) and not isinstance(r[40], bool)}
         wb.close()
         spyc = [c for c in nq.columns if c.startswith('SPY') and 'Close' in c][0]
         usd = set(num(nq[spyc]).dropna().index)
-        ext = []
-        for t in twp.index[(twp.index > tr.index[-1]) & (twp.index <= max(usd))]:  # 美股資料還沒更新的日子不延伸
-            if t in bar: ext.append((t, bar[t]))
-            elif t not in usd: ext.append((t, 0.0))
-            else: break
+        usd = sorted(usd)
+        cal = sorted(pd.Timestamp(x.strip()) for x in open(a.tw_calendar)) if a.tw_calendar else list(twp.index)
+        ext, d0 = [], tr.index[-1]
+        for t in [x for x in cal if x > tr.index[-1] and x <= usd[-1]]:  # 美股資料還沒更新的日子不延伸
+            days = [u for u in usd if d0 < u <= t]
+            if not all(u in bar for u in days): break
+            g = 1.0
+            for u in days: g *= 1 + bar[u]
+            ext.append((t, g - 1)); d0 = t
         if ext:
             tr = pd.concat([tr, pd.Series(dict(ext))])
             log.append(f'TAIL: 以 Barometer 模型延伸 {len(ext)} 天（{ext[0][0].date()} → {ext[-1][0].date()}）')

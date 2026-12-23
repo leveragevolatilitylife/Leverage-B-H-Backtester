@@ -23,7 +23,7 @@
 1. **Pages**：Settings → Pages → Source 選 **GitHub Actions**。
    repo 目前是私有的；GitHub Free 方案的私有 repo 不能開 Pages，需改成公開或使用 Pro 方案。
 2. **Secret**：Settings → Secrets and variables → Actions → New repository secret
-   - 名稱 `DATA_REPO_TOKEN`
+   - 名稱 `DATA_REPO_SECRET`
    - 值：fine-grained PAT，Repository access 選 `stock-data-collection`、`backtest-weekly-update`、`volatility-thermometer-model`，權限 Contents: Read-only（可沿用 MPT 回測平台的 `SOURCE_REPOS_TOKEN`，它對這三個 repo 已有讀取權限）
 3. **每日觸發**：在 cron-job.org 新增排程，每個平日 14:30（Asia/Taipei）
    - URL：`https://api.github.com/repos/leveragevolatilitylife/Leverage-B-H-Backtester/actions/workflows/update-data.yml/dispatches`
