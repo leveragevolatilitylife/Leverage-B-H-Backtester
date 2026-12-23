@@ -34,9 +34,6 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with: { ref: main }
@@ -114,6 +111,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         if: inputs.dry_run != 'true'
         with: { path: _site }
+  # 部署獨立成一個 job：同一個 job 裡剛上傳的 artifact 偶爾還查不到，會出現「No artifacts named github-pages」
+  deploy:
+    needs: update
+    if: inputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
-        if: inputs.dry_run != 'true'
