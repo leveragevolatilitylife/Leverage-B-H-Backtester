@@ -99,7 +99,16 @@ function params(over) {
 Chart.defaults.color = COLORS.tick; Chart.defaults.font.family = "'JetBrains Mono', monospace"; Chart.defaults.font.size = 11;
 Chart.defaults.borderColor = COLORS.grid; Chart.defaults.animation = false;
 const charts = {};
-function sample(n, max = 1400) { const step = Math.max(1, Math.ceil(n / max)); const idx = []; for (let k = 0; k < n; k += step) idx.push(k); if (idx[idx.length - 1] !== n - 1) idx.push(n - 1); return idx; }
+function sample(n, max = 1400, keep = []) { // keep：一定要保留的索引（追繳點）
+  const step = Math.max(1, Math.ceil(n / max)); const set = new Set(keep);
+  for (let k = 0; k < n; k += step) set.add(k); set.add(n - 1);
+  return [...set].filter(k => k >= 0 && k < n).sort((a, b) => a - b);
+}
+// 追繳／強制減碼點：只在事件那天有值的散點資料集
+function eventSet(idx, evMap, val, label) {
+  return { label, data: idx.map(k => evMap.has(k) ? val(k, evMap.get(k)) : null), showLine: false, pointRadius: idx.map(k => evMap.has(k) ? 4.5 : 0),
+    pointHoverRadius: 6, pointBackgroundColor: COLORS.coral, pointBorderColor: '#0a0e14', pointBorderWidth: 1.2, borderColor: COLORS.coral, spanGaps: false, order: -1, clip: false };
+}
 function lineChart(id, labels, sets, opt = {}) {
   const cfg = {
     type: 'line', data: { labels, datasets: sets.map(s => Object.assign({ pointRadius: 0, borderWidth: 1.6, tension: 0, spanGaps: true }, s)) },
@@ -196,7 +205,9 @@ function compute() {
   renderExport();
 
   // 淨值圖
-  const idx = sample(n), labels = idx.map(k => ymd(o.days[k]));
+  const evMap = new Map(o.events.filter(e => e.k != null).map(e => [e.k, e]));
+  const evLabel = tw ? '追繳' : '強制減碼';
+  const idx = sample(n, 1400, [...evMap.keys()]), labels = idx.map(k => ymd(o.days[k]));
   const sets = [{ label: '1x 不借款', data: idx.map(k => o.bh[k]), borderColor: COLORS.bh, borderWidth: 1.3 }];
   const leg = [`<span><i style="background:${COLORS.bh}"></i>1x 不借款</span>`];
   if (tw) { sets.push({ label: `質押 ${p.lev.toFixed(2)}x`, data: idx.map(k => o.twr[k]), borderColor: COLORS.lev, borderWidth: 2 }); leg.push(`<span><i style="background:${COLORS.lev}"></i>質押 ${p.lev.toFixed(2)}x</span>`); }
@@ -205,6 +216,7 @@ function compute() {
     sets.push({ label: `${CCY_NAME[s.c]}借款`, data: idx.map(k => s.o.twr[k]), borderColor: COLORS[s.c], borderWidth: me ? 2.2 : 1.2, borderDash: me ? [] : [4, 3] });
     leg.push(`<span><i style="background:${COLORS[s.c]}"></i>${CCY_NAME[s.c]}借款 ${p.lev.toFixed(2)}x${me ? '（選取）' : ''}</span>`);
   }
+  if (evMap.size) { sets.push(eventSet(idx, evMap, k => o.twr[k], evLabel)); leg.push(`<span><i style="background:${COLORS.coral};width:9px;height:9px;border-radius:50%"></i>${evLabel} ${evMap.size} 次</span>`); }
   $('eqLegend').innerHTML = leg.join('');
   $('eqSub').textContent = `${ccy}計價，初始自有資金 ${money(p.capital)}。${p.intMode === 'cash' ? '外部付息不計入報酬（時間加權）。' : ''}${tw ? '' : '虛線為未選取的借款幣別。'}`;
   lineChart('cEq', labels, sets, { scales: { y: { type: st.scale === 'log' ? 'logarithmic' : 'linear', ticks: { callback: v => money(v) }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${money(c.parsed.y)}` });
@@ -214,18 +226,21 @@ function compute() {
   lineChart('cDd', labels, [
     { label: '1x', data: idx.map(k => ddb[k] * 100), borderColor: COLORS.bh, borderWidth: 1.2 },
     { label: '槓桿', data: idx.map(k => dd[k] * 100), borderColor: COLORS.coral, backgroundColor: 'rgba(232,104,94,.12)', fill: 'origin' },
+    ...(evMap.size ? [Object.assign(eventSet(idx, evMap, k => dd[k] * 100, evLabel), { pointBackgroundColor: '#e7edf3', borderColor: '#e7edf3' })] : []),
   ], { scales: { y: { max: 0, ticks: { callback: v => v + '%' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(1)}%` });
 
   // 槓桿／維持率
   if (tw) {
-    $('lvTitle').textContent = '維持率'; $('lvSub').textContent = `目標 ${(p.lev / (p.lev - 1) * 100).toFixed(0)}%，虛線為追繳線 ${p.callMR}%${p.reb === 'band' ? '與再平衡區間' : ''}。`;
+    $('lvTitle').textContent = '維持率'; $('lvSub').textContent = `目標 ${(p.lev / (p.lev - 1) * 100).toFixed(0)}%，虛線為追繳線 ${p.callMR}%${p.reb === 'band' ? '與再平衡區間' : ''}。${o.calls ? '紅點為追繳當天、減碼前的收盤維持率。' : ''}`;
     const lines = [{ label: '維持率', data: idx.map(k => isFinite(o.mr[k]) ? o.mr[k] * 100 : null), borderColor: COLORS.lev },
+      ...(evMap.size ? [eventSet(idx, evMap, (k, e) => e.mrPre != null && isFinite(e.mrPre) ? e.mrPre : null, `${evLabel}（減碼前維持率）`)] : []),
       { label: '追繳線', data: idx.map(() => p.callMR), borderColor: COLORS.coral, borderDash: [5, 4], borderWidth: 1 }];
     if (p.reb === 'band') { const A = +$('bandA').value, B = +$('bandB').value; lines.push({ label: '下限', data: idx.map(() => Math.min(A, B)), borderColor: COLORS.tick, borderDash: [2, 3], borderWidth: 1 }, { label: '上限', data: idx.map(() => Math.max(A, B)), borderColor: COLORS.tick, borderDash: [2, 3], borderWidth: 1 }); }
     lineChart('cLv', labels, lines, { scales: { y: { ticks: { callback: v => v + '%' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(0)}%` });
   } else {
-    $('lvTitle').textContent = '實際槓桿'; $('lvSub').textContent = `目標 ${p.lev.toFixed(2)}x，虛線為維持保證金 ${p.mm}% 對應的上限 ${(100 / p.mm).toFixed(2)}x。`;
+    $('lvTitle').textContent = '實際槓桿'; $('lvSub').textContent = `目標 ${p.lev.toFixed(2)}x，虛線為維持保證金 ${p.mm}% 對應的上限 ${(100 / p.mm).toFixed(2)}x。${o.calls ? '紅點為強制減碼當天、減碼前的實際槓桿。' : ''}`;
     lineChart('cLv', labels, [{ label: '實際槓桿', data: idx.map(k => isFinite(o.lev[k]) ? o.lev[k] : null), borderColor: COLORS.lev },
+      ...(evMap.size ? [eventSet(idx, evMap, (k, e) => e.levPre != null && isFinite(e.levPre) ? e.levPre : null, `${evLabel}（減碼前槓桿）`)] : []),
       { label: '上限', data: idx.map(() => 100 / p.mm), borderColor: COLORS.coral, borderDash: [5, 4], borderWidth: 1 }],
       { scales: { y: { min: 1, ticks: { callback: v => v.toFixed(1) + 'x' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(2)}x` });
   }

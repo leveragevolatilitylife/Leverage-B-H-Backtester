@@ -184,7 +184,7 @@
 
       let E = eqNow();
       if (E <= 0 && !dead) {
-        dead = true; out.events.push({ day: d, type: 'wipe', note: '淨值歸零' });
+        dead = true; out.events.push({ day: d, k, type: 'wipe', note: '淨值歸零' });
         A = 0; Dl = 0; acc = 0; E = 0;
       }
       if (!dead) {
@@ -197,7 +197,7 @@
           const levBefore = A / E;
           targetTrade(L);
           calls++; done = true;
-          out.events.push({ day: d, type: 'call', note: (p.callType === 'mr' ? `維持率 ${mr.toFixed(0)}%` : `權益比 ${eqr.toFixed(1)}%`) + ` → 減碼至 ${L.toFixed(2)}x（原 ${levBefore.toFixed(2)}x）` });
+          out.events.push({ day: d, k, type: 'call', mrPre: mr, levPre: levBefore, note: (p.callType === 'mr' ? `維持率 ${mr.toFixed(0)}%` : `權益比 ${eqr.toFixed(1)}%`) + ` → 減碼至 ${L.toFixed(2)}x（原 ${levBefore.toFixed(2)}x）` });
         }
         // 6) 定期／區間再平衡
         if (!done && L > 1 && p.reb !== 'none') {
