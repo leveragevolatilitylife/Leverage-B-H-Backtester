@@ -1,13 +1,17 @@
 # 每個交易日重建 data.json（槓桿存股回測平台的資料）
 # 來源：
 #   stock-data-collection@data（私有，平日 14:00 更新）：Stock_data_collection.xlsx、Forex_Historical_Data.xlsx
-#   MPT-allocation-backtester@main（公開，每週六更新）：multi_strategy_data.xlsx（台股股利反推、Strategic Tail Risk）
+#   backtest-weekly-update@data（私有，每週五更新）：台股波動率輪換策略回測 xlsx（0050、2330、00713 的現金股利欄）
+#   volatility-thermometer-model@main（私有）：Strategic Tail Risk 在 MPT 資料檔最新日之後的日報酬
+#   MPT-allocation-backtester@main（公開，每週六更新）：multi_strategy_data.xlsx（Strategic Tail Risk 歷史）
 #   TWN-rotation-strategy-backtester@main（公開）：src/data/fed_rates.json（FOMC 決議）
 # 觸發：
 #   1. cron-job.org 每個平日 14:30（台北）呼叫 workflow_dispatch API（不用 GitHub 內建 schedule：常延遲或被跳過）
 #   2. 在 Actions 分頁手動執行
 #   3. push 修改 scripts/ 或本 workflow 時
-# 需要 Secret「DATA_REPO_TOKEN」：fine-grained PAT，對 stock-data-collection 有 Contents: Read。
+# 需要 Secret「DATA_REPO_TOKEN」：fine-grained PAT，對 stock-data-collection、backtest-weekly-update、
+#   volatility-thermometer-model 三個私有 repo 有 Contents: Read。
+# 另外依 exports/presets/*.json（網頁「下載設定檔」）重算 exports/*.csv，供 MPT 資料檔每週更新使用。
 # 有變動才 commit data.json 到 main，並用 GitHub Actions 部署 Pages（Settings → Pages → Source 選「GitHub Actions」）。
 # 每次執行（非 dry_run）都會重新部署 Pages，資料沒變也一樣，確保網站一定是最新的 main。
 name: update-data
@@ -44,6 +48,21 @@ jobs:
           token: ${{ secrets.DATA_REPO_TOKEN || github.token }}
           fetch-depth: 1
         continue-on-error: true   # 沒設 token 時仍可部署網頁（沿用 repo 內的 data.json）
+      - uses: actions/checkout@v4
+        with:
+          repository: leveragevolatilitylife/backtest-weekly-update
+          ref: data
+          path: src/bwu
+          token: ${{ secrets.DATA_REPO_TOKEN || github.token }}
+          fetch-depth: 1
+        continue-on-error: true
+      - uses: actions/checkout@v4
+        with:
+          repository: leveragevolatilitylife/volatility-thermometer-model
+          path: src/vtm
+          token: ${{ secrets.DATA_REPO_TOKEN || github.token }}
+          fetch-depth: 1
+        continue-on-error: true
       - name: 下載公開 repo 的資料
         run: |
           set -e
@@ -56,8 +75,9 @@ jobs:
       - name: 重建 data.json
         id: run
         run: |
-          if [ ! -f src/sdc/Stock_data_collection.xlsx ]; then
-            echo "::warning::讀不到 stock-data-collection（DATA_REPO_TOKEN 未設定或權限不足），沿用現有 data.json"
+          TWN="src/bwu/台股波動率輪換策略回測__TWN_Stocks_VIX_Strategy_.xlsx"
+          if [ ! -f src/sdc/Stock_data_collection.xlsx ] || [ ! -f "$TWN" ]; then
+            echo "::warning::讀不到 stock-data-collection 或 backtest-weekly-update（DATA_REPO_TOKEN 未設定或權限不足），沿用現有 data.json"
             echo "changed=false" >> $GITHUB_OUTPUT; exit 0
           fi
           set +e
@@ -66,6 +86,8 @@ jobs:
             --forex src/sdc/Forex_Historical_Data.xlsx \
             --mpt src/multi_strategy_data.xlsx \
             --fed src/fed_rates.json \
+            --twn "$TWN" \
+            $( [ -f src/vtm/model/Volatility_Barometer_model.xlsx ] && echo --barometer src/vtm/model/Volatility_Barometer_model.xlsx ) \
             --out data.json | tee /tmp/summary.txt
           RC=${PIPESTATUS[0]}
           set -e
@@ -73,19 +95,22 @@ jobs:
           if [ $RC -eq 0 ]; then echo "changed=true" >> $GITHUB_OUTPUT
           elif [ $RC -eq 10 ]; then echo "changed=false" >> $GITHUB_OUTPUT
           else echo "::error::重建失敗或驗證不過（exit $RC），沿用現有 data.json"; exit $RC; fi
+      - name: 重算 exports/*.csv
+        run: node scripts/export_series.js data.json exports | tee -a $GITHUB_STEP_SUMMARY
       - name: commit 到 main
-        if: steps.run.outputs.changed == 'true' && inputs.dry_run != 'true'
+        if: inputs.dry_run != 'true'
         run: |
           git config user.name github-actions; git config user.email actions@github.com
-          git add data.json
-          git commit -q -m "更新 data.json $(TZ=Asia/Taipei date +%F)"
+          git add data.json exports
+          if git diff --cached --quiet; then echo "沒有變動"; exit 0; fi
+          git commit -q -m "更新 data.json 與 exports $(TZ=Asia/Taipei date +%F)"
           git push origin HEAD:main
       - uses: actions/upload-artifact@v4
         if: inputs.dry_run == 'true'
-        with: { name: data-json, path: data.json }
+        with: { name: data-json, path: "data.json\nexports/*.csv" }
       - name: 準備網站檔案
         if: inputs.dry_run != 'true'
-        run: mkdir -p _site && cp index.html app.js engine.js data.json _site/
+        run: mkdir -p _site && cp -r index.html app.js engine.js data.json exports _site/
       - uses: actions/upload-pages-artifact@v3
         if: inputs.dry_run != 'true'
         with: { path: _site }

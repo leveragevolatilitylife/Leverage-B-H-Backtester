@@ -1,0 +1,41 @@
+{
+  "platform": "Leverage B&H Backtester",
+  "version": 1,
+  "exported": "2026-12-23（由 multi_strategy_data.xlsx 既有欄位反推，逐日誤差 <5e-9）",
+  "seriesName": "Strategic Tail Risk 1.50x CHF融資Pro 區間1.3-1.8x",
+  "note": "再平衡區間 槓桿 1.3–1.8x；其餘為網頁預設值",
+  "params": {
+    "loanCcy": "CHF",
+    "twRate": 3.92,
+    "spread": {
+      "USD": 1.5,
+      "CHF": 1.5,
+      "JPY": 1.5
+    },
+    "rateMode": "pro",
+    "buyCost": 0.01,
+    "sellCost": 0.01,
+    "callType": "margin",
+    "callMR": 140,
+    "mm": 30,
+    "divMode": "reinvest",
+    "divYield": 0,
+    "whTax": 30,
+    "capital": 1000000,
+    "report": "native",
+    "intMode": "cap",
+    "intCycle": 18,
+    "asset": "TAIL",
+    "lev": 1.5,
+    "reb": "band",
+    "bandLo": 1.3,
+    "bandHi": 1.8,
+    "start": 16534,
+    "end": 20818
+  },
+  "ui": {
+    "ex": {
+      "align": "native"
+    }
+  }
+}

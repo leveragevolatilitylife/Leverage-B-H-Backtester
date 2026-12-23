@@ -4,7 +4,8 @@
 輸入：
   --stock  Stock_data_collection.xlsx   （stock-data-collection@data）
   --forex  Forex_Historical_Data.xlsx   （stock-data-collection@data）
-  --mpt    multi_strategy_data.xlsx     （MPT-allocation-backtester@main，公開）
+  --twn    台股波動率輪換策略回測__TWN_Stocks_VIX_Strategy_.xlsx（backtest-weekly-update@data）：台股現金股利
+  --mpt    multi_strategy_data.xlsx     （MPT-allocation-backtester@main，公開）：Strategic Tail Risk
   --fed    fed_rates.json               （TWN-rotation-strategy-backtester@main src/data，公開）
   --out    data.json
 結束碼：0＝已寫入新檔、10＝內容與既有檔相同、其他＝失敗（驗證不過時不寫檔）
@@ -28,19 +29,32 @@ USD_HIST = [('1994-11-15', 5.5), ('1995-02-01', 6.0), ('1995-07-06', 5.75), ('19
     ('2007-09-18', 4.75), ('2007-10-31', 4.5), ('2007-12-11', 4.25), ('2008-01-22', 3.5), ('2008-01-30', 3.0),
     ('2008-03-18', 2.25), ('2008-04-30', 2.0), ('2008-10-08', 1.5), ('2008-10-29', 1.0), ('2008-12-16', 0.125)]
 
-# 2546 已核對的現金股利（元／股）；股票股利另列（股／股，以除權日收盤價折算）
-CASH_2546 = [('2015-08-11', 1.5), ('2016-08-01', 1.0), ('2017-07-19', 1.5), ('2018-07-18', 2.16), ('2019-07-04', 3.0),
-    ('2020-07-15', 3.0), ('2021-08-09', 3.6), ('2022-08-01', 2.6), ('2023-07-27', 4.15), ('2024-07-29', 4.0),
-    ('2025-08-05', 3.2), ('2026-08-10', 4.8)]
-STOCK_2546 = [('2026-08-10', 0.12)]
-# 2546 之後的新除息請補在上面兩個表；其他台股標的由 MPT 資料檔的「還原」欄自動反推
+# 2546（與 MPT-allocation-backtester 的 update_multi_strategy_data.py 同一套核對結果）：
+#   股價序列在下列日期有提前回溯調整股票股利造成的人為跳動，報酬乘回係數；除息日用現金股利 ÷ 實際除息前價；
+#   2026-08-10 的股票股利 0.12 股未反映在股價，以除權日收盤價計入。新的除權息請補在這三個表。
+FIX_2546 = {'2020-07-13': 1.10, '2023-07-24': 1.035, '2024-07-10': 1.02, '2025-07-29': 1.06}
+DIV_2546 = {'2015-08-11': (1.5, 17.0), '2016-08-01': (1.0, 16.3), '2017-07-19': (1.5, 18.7), '2018-07-18': (2.16, 25.4),
+    '2019-07-04': (3.0, 38.9), '2020-07-15': (3.0, 44.45), '2021-08-09': (3.6, 48.0), '2022-08-01': (2.6, 55.7),
+    '2023-07-27': (4.15, 75.4), '2024-07-29': (4.0, 99.3), '2025-08-05': (3.2, 84.5), '2026-08-10': (4.8, 99.1)}
+STOCK_2546 = {'2026-08-10': 0.12}
 
-TW = {  # 代號: (起始日, 名稱, MPT 還原欄, 說明)
-    '0050': ('2015-04-08', '0050 元大台灣50', 'Buy & hold 0050 (還原)', '股價（已還原 2025 分割）＋由 MPT 資料檔「還原」欄反推的現金股利'),
-    '00713': ('2017-09-28', '00713 元大台灣高息低波', 'Buy & hold 00713 (還原)', '上市日 2017-09-28 起；股利由「還原」欄反推'),
-    '2330': ('2015-04-08', '2330 台積電', 'Buy & hold 2330 (還原)', '股價＋由「還原」欄反推的現金股利'),
-    '2546': ('2015-04-08', '2546 根基', None, '股價＋已核對的現金股利；2026-08-10 股票股利 0.12 股以除權日收盤價折算'),
+TW = {  # 代號: (起始日, 名稱, 股利來源分頁, 說明)
+    '0050': ('2015-04-08', '0050 元大台灣50', 'B&H 0050 (還原股價)', '股價（已還原 2025 分割）＋現金股利（台股波動率輪換策略回測的股利欄），股利再投入'),
+    '00713': ('2017-09-28', '00713 元大台灣高息低波', '回測(00713還原股價)', '上市日 2017-09-28 起；股價＋現金股利，股利再投入'),
+    '2330': ('2015-04-08', '2330 台積電', 'B&H 2330 (還原股價)', '股價＋現金股利，股利再投入'),
+    '2546': ('2015-04-08', '2546 根基', None, '股價（修正提前回溯的股票股利跳動）＋已核對的現金股利；2026-08-10 股票股利 0.12 股以除權日收盤價計入'),
 }
+
+
+def sheet_divs(path, name):
+    """來源分頁 A 欄日期、C 欄現金股利 → {日期: 金額}"""
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    out = {}
+    for r in wb[name].iter_rows(values_only=True):
+        if len(r) > 2 and hasattr(r[0], 'year') and isinstance(r[2], (int, float)) and not isinstance(r[2], bool) and r[2]:
+            out[pd.Timestamp(r[0]).normalize()] = float(r[2])
+    wb.close()
+    return out
 
 
 def sheet(path, name):
@@ -61,36 +75,12 @@ num = lambda s: pd.to_numeric(s, errors='coerce')
 dn = lambda ix: [int((t - EPOCH).days) for t in ix]
 
 
-def derive_divs(ret, price, start):
-    """MPT「還原」欄是「股價＋累積股利」的加法還原：C_t = L_t × P_0 − P_t 為階梯函數，跳階＝除息金額。
-    日期錯位造成的雜訊用 7 日中位數濾掉，再在跳階前後 4 日內取原始跳最大的那天當除息日。"""
-    r = num(ret).fillna(0)
-    r = r[r.index >= start]
-    p = price.reindex(r.index).ffill()
-    L = (1 + r.iloc[1:]).cumprod()
-    L = pd.concat([pd.Series([1.0], index=[r.index[0]]), L])
-    C = L * p.iloc[0] - p
-    Cm = C.rolling(7, center=True, min_periods=1).median()
-    dCm = Cm.diff().fillna(0)
-    idx = list(C.index)
-    ev, used = [], []
-    for t in dCm[dCm > 0.0015 * p].index:
-        k = idx.index(t)
-        if any(abs(k - u) <= 4 for u in used):
-            continue
-        lo, hi = max(0, k - 4), min(len(idx) - 1, k + 4)
-        amt = float(Cm.iloc[hi] - Cm.iloc[lo])
-        ex = C.diff().iloc[lo:hi + 1].idxmax()
-        used.append(k)
-        ev.append((ex, amt))
-    return ev, float(C.iloc[-1])
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', required=True); ap.add_argument('--forex', required=True)
-    ap.add_argument('--mpt', required=True); ap.add_argument('--fed', required=True)
+    ap.add_argument('--mpt', required=True); ap.add_argument('--fed', required=True); ap.add_argument('--twn', required=True)
     ap.add_argument('--out', default='data.json')
+    ap.add_argument('--barometer', default=None, help='Volatility_Barometer_model.xlsx：把 Strategic Tail Risk 延伸到 MPT 資料檔最新日之後')
     a = ap.parse_args()
 
     tw = by_date(sheet(a.stock, 'TWN historical data'), 'Date')
@@ -108,24 +98,29 @@ def main():
     assets, log = {}, []
     for code, (start, name, col, note) in TW.items():
         p = twp[f'{code} price'].loc[start:].dropna()
-        if code == '2546':
-            ev = [(pd.Timestamp(d), v) for d, v in CASH_2546]
-            for d, sh in STOCK_2546:
-                t = pd.Timestamp(d)
-                after = p.loc[t:]
-                if len(after):
-                    ev.append((t, sh * float(after.iloc[0])))
-        else:
-            ev, ctot = derive_divs(mp[col], p, start)
-            s = sum(v for _, v in ev)
-            log.append(f'{code}: 反推 {len(ev)} 筆股利，合計 {s:.3f}，還原欄累積 {ctot:.3f}')
-            if ctot > 0 and abs(s - ctot) / ctot > 0.08:
-                raise SystemExit(f'{code} 股利反推合計與累積差距過大（{s:.3f} vs {ctot:.3f}），請檢查資料')
         dv = pd.Series(0.0, index=p.index)
-        for t, amt in ev:
-            nxt = dv.index[dv.index >= t]
-            if len(nxt):
-                dv[nxt[0]] += float(amt)
+        if code == '2546':
+            # 價格序列乘回人為跳動，股利換算成「修正後價格」單位，讓引擎的 價格報酬＋股利÷前一日價格 等於實際總報酬
+            g = (p / p.shift(1)).fillna(1.0)
+            for d, f in FIX_2546.items():
+                t = pd.Timestamp(d)
+                if t in g.index: g[t] *= f
+            padj = p.iloc[0] * g.cumprod()
+            for d, (cash, pre) in DIV_2546.items():
+                t = pd.Timestamp(d)
+                if t not in p.index: continue
+                k = p.index.get_loc(t)
+                amt = cash + STOCK_2546.get(d, 0.0) * float(p.iloc[k])
+                dv.iloc[k] += amt * float(padj.iloc[k - 1]) / pre
+            log.append(f'2546: {len(DIV_2546)} 筆核對過的股利、{len(FIX_2546)} 個股價跳動修正')
+            p = padj
+        else:
+            divs = sheet_divs(a.twn, col)
+            for t, amt in divs.items():
+                nxt = dv.index[dv.index >= t]
+                if len(nxt) and nxt[0] >= p.index[1]:
+                    dv[nxt[0]] += amt
+            log.append(f'{code}: {len(divs)} 筆現金股利（{col}），合計 {sum(divs.values()):.3f}')
         assets[code] = dict(name=name, ccy='TWD', market='TW', d=dn(p.index), c=[round(x, 4) for x in p],
                             dv=[round(x, 4) for x in dv], note=note)
 
@@ -138,6 +133,21 @@ def main():
     assets['QQQ'] = dict(name='QQQ 那斯達克100 ETF', ccy='USD', market='US', d=dn(q.index), c=[round(x, 4) for x in q],
                          dyDefault=0.7, note='收盤價（不含息，2003 起）；股息以年化殖利率參數逐日計入')
     tr = num(mp['Strategic  Tail Risk Strategy']).loc['2015-04-09':].fillna(0.0)
+    if a.barometer:  # 與 update_multi_strategy_data.py 相同規則：台股交易日；美股休市＝0；美股有開盤但模型沒資料就停
+        wb = openpyxl.load_workbook(a.barometer, read_only=True, data_only=True)
+        bar = {pd.Timestamp(r[0]).normalize(): float(r[40]) for r in wb['VTS (Strategic Tail Risk)'].iter_rows(values_only=True)
+               if len(r) > 40 and hasattr(r[0], 'year') and isinstance(r[40], (int, float)) and not isinstance(r[40], bool)}
+        wb.close()
+        spyc = [c for c in nq.columns if c.startswith('SPY') and 'Close' in c][0]
+        usd = set(num(nq[spyc]).dropna().index)
+        ext = []
+        for t in twp.index[(twp.index > tr.index[-1]) & (twp.index <= max(usd))]:  # 美股資料還沒更新的日子不延伸
+            if t in bar: ext.append((t, bar[t]))
+            elif t not in usd: ext.append((t, 0.0))
+            else: break
+        if ext:
+            tr = pd.concat([tr, pd.Series(dict(ext))])
+            log.append(f'TAIL: 以 Barometer 模型延伸 {len(ext)} 天（{ext[0][0].date()} → {ext[-1][0].date()}）')
     assets['TAIL'] = dict(name='Strategic Tail Risk（VTS）', ccy='USD', market='US', strategy=True, d=dn(tr.index),
                           r=[round(float(x), 7) for x in tr],
                           note='MPT 回測平台資料檔的 1 倍日報酬（台股交易日曆，美股獨有交易日未計入）')

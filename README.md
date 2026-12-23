@@ -14,6 +14,8 @@
 | `engine.js` | 回測引擎（瀏覽器與 Node 共用：`require('./engine.js')`） |
 | `data.json` | 價格、股利、匯率、利率（由 workflow 自動重建，不要手動改） |
 | `scripts/build_data.py` | 重建 `data.json` 的腳本 |
+| `scripts/export_series.js` | 依 `exports/presets/*.json` 重算日報酬 CSV（`exports/*.csv`） |
+| `exports/presets/*.json` | 要長期輸出的回測設定（網頁「下載設定檔」存下的 JSON） |
 | `.github/workflows/update-data.yml` | 每日重建資料並部署 Pages |
 
 ## 第一次設定
@@ -22,7 +24,7 @@
    repo 目前是私有的；GitHub Free 方案的私有 repo 不能開 Pages，需改成公開或使用 Pro 方案。
 2. **Secret**：Settings → Secrets and variables → Actions → New repository secret
    - 名稱 `DATA_REPO_TOKEN`
-   - 值：fine-grained PAT，Repository access 只選 `stock-data-collection`，權限 Contents: Read-only（可沿用其他 repo 已用的同權限 token）
+   - 值：fine-grained PAT，Repository access 選 `stock-data-collection`、`backtest-weekly-update`、`volatility-thermometer-model`，權限 Contents: Read-only（可沿用 MPT 回測平台的 `SOURCE_REPOS_TOKEN`，它對這三個 repo 已有讀取權限）
 3. **每日觸發**：在 cron-job.org 新增排程，每個平日 14:30（Asia/Taipei）
    - URL：`https://api.github.com/repos/leveragevolatilitylife/Leverage-B-H-Backtester/actions/workflows/update-data.yml/dispatches`
    - Method：POST
@@ -30,13 +32,24 @@
    - Body：`{"ref":"main","inputs":{"dry_run":"false"}}`
 4. 到 Actions 分頁手動執行一次 `update-data`，確認 summary 與網站正常。
 
+## 輸出給 MPT 資料檔的序列（exports）
+
+`multi_strategy_data.xlsx` 裡來自本平台的欄位，每週由 MPT repo 的 workflow 用同一個引擎重算後補上：
+
+1. 在網頁設定好回測，到「輸出報酬序列」按「下載設定檔」。
+2. 把 JSON 放進 `exports/presets/`（檔名用英數字），`seriesName` 要和 `multi_strategy_data.xlsx` Strategies 分頁的欄位標題完全一樣。
+3. 每次執行 `update-data` 會依設定檔輸出 `exports/<同檔名>.csv`（A 欄日期新到舊、B 欄日報酬，結束日一律是最新資料）。
+
+目前的設定檔：`00713_2x_pledge_band190-210.json`、`tail_1.5x_chf_band1.3-1.8.json`（由 2026-12-23 的 MPT 資料檔反推，逐日誤差小於 5e-9）。
+
 ## 資料來源與更新頻率
 
 - `stock-data-collection@data`：台股價格、SPY、QQQ、匯率、BOJ／SNB 利率（平日 14:00）
-- `MPT-allocation-backtester@main` 的 `multi_strategy_data.xlsx`：台股股利（由「還原」欄反推）、Strategic Tail Risk 日報酬（每週六）
-  → 每週六之前的新除息，要等該檔週更後才會補進來
+- `backtest-weekly-update@data` 的「台股波動率輪換策略回測」xlsx：0050、2330、00713 的現金股利欄（每週五）
+  → 週五之前的新除息，要等該檔週更後才會補進來
+- `MPT-allocation-backtester@main` 的 `multi_strategy_data.xlsx`：Strategic Tail Risk 歷史日報酬（每週六）；之後的日子用 `volatility-thermometer-model` 的模型延伸
 - `TWN-rotation-strategy-backtester@main` 的 `src/data/fed_rates.json`：FOMC 決議（2015-12 起）；更早的美元利率寫在 `build_data.py` 的 `USD_HIST`
-- 2546 的除權息是手動核對的表（`CASH_2546`、`STOCK_2546`），新的除權息請補在這兩個表
+- 2546 的除權息是手動核對的表（`FIX_2546`、`DIV_2546`、`STOCK_2546`），新的除權息請補在這三個表（MPT repo 的 `update_multi_strategy_data.py` 有同一份表，兩邊要一起改）
 
 `build_data.py` 會檢查列數、日期遞增、單日價格變動與股利反推合計；驗證不過時不會覆蓋 `data.json`。
 
@@ -45,7 +58,9 @@
 ```bash
 pip install openpyxl pandas
 python3 scripts/build_data.py --stock Stock_data_collection.xlsx --forex Forex_Historical_Data.xlsx \
-  --mpt multi_strategy_data.xlsx --fed fed_rates.json --out data.json
+  --mpt multi_strategy_data.xlsx --fed fed_rates.json --twn 台股波動率輪換策略回測__TWN_Stocks_VIX_Strategy_.xlsx \
+  [--barometer Volatility_Barometer_model.xlsx] --out data.json
+node scripts/export_series.js data.json exports
 ```
 
 ## 注意
