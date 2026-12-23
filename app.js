@@ -245,6 +245,39 @@ function compute() {
       { scales: { y: { min: 1, ticks: { callback: v => v.toFixed(1) + 'x' }, grid: { color: COLORS.grid } } }, tip: c => ` ${c.dataset.label}：${c.parsed.y.toFixed(2)}x` });
   }
 
+  // 匯率走勢（外幣融資才顯示）
+  $('fxCard').classList.toggle('hide', tw);
+  if (!tw) {
+    const fd = data.fx.d; let j = 0;
+    const at = (arr, d) => { while (j + 1 < fd.length && fd[j + 1] <= d) j++; while (j > 0 && fd[j] > d) j--; return arr[j]; };
+    const pick = (arr, inv) => { j = 0; return idx.map(k => { const v = at(arr, o.days[k]); return v == null ? null : inv ? 1 / v : v; }); };
+    const pairs = [
+      { c: 'TWD', name: 'USD/TWD', vals: pick(data.fx.TWD, false), col: COLORS.bh },
+      { c: 'CHF', name: 'USD/CHF', vals: pick(data.fx.CHF, true), col: COLORS.CHF },
+      { c: 'JPY', name: 'USD/JPY', vals: pick(data.fx.JPY, true), col: COLORS.JPY },
+    ];
+    const mode = st.fxMode === 'raw' ? 'raw' : 'idx';
+    setSeg('fxSeg', 'm', mode);
+    const sets = [], leg = [];
+    for (const q of pairs) {
+      const base = q.vals.find(v => v != null), me = q.c === st.ccy, last = [...q.vals].reverse().find(v => v != null);
+      if (base == null) continue;
+      if (mode === 'raw' && q.c !== 'TWD' && !me) continue;  // 實際匯率：USD/TWD（左軸）＋借款幣別（右軸）
+      const chg = last / base - 1;
+      sets.push({ label: q.name, data: mode === 'idx' ? q.vals.map(v => v == null ? null : v / base * 100) : q.vals, raw: q.vals, base,
+        borderColor: q.col, borderWidth: me ? 2.2 : 1.3, borderDash: q.c === 'TWD' || me ? [] : [4, 3], yAxisID: mode === 'raw' && q.c !== 'TWD' ? 'y2' : 'y' });
+      leg.push(`<span><i style="background:${q.col}"></i>${q.name} ${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(1)}%${me ? '（借款幣別）' : ''}</span>`);
+    }
+    $('fxLegend').innerHTML = leg.join('');
+    const loan = st.ccy === 'USD' ? '借美元沒有匯率風險；' : `借${CCY_NAME[st.ccy]}時，USD/${st.ccy} 下跌＝${CCY_NAME[st.ccy]}升值＝換成美元的借款變多；`;
+    $('fxSub').textContent = `${loan}USD/TWD 影響台幣計價的淨值。${mode === 'idx' ? '起點＝100。' : st.ccy === 'USD' ? '' : `USD/TWD 用左軸、USD/${st.ccy} 用右軸。`}${pairs[0].vals[0] == null ? '台幣匯率資料自 2014 年起。' : ''}`;
+    lineChart('cFx', labels, sets, {
+      scales: mode === 'idx' ? { y: { ticks: { callback: v => v.toFixed(0) }, grid: { color: COLORS.grid } } }
+        : { y: { ticks: { callback: v => v.toFixed(2) }, grid: { color: COLORS.grid } }, y2: { position: 'right', display: st.ccy !== 'USD', ticks: { callback: v => st.ccy === 'CHF' ? v.toFixed(2) : v.toFixed(0) }, grid: { display: false } } },
+      tip: c => { const r = c.dataset.raw[c.dataIndex]; return r == null ? '' : ` ${c.dataset.label}：${r.toFixed(c.dataset.label === 'USD/CHF' ? 4 : 2)}（${r / c.dataset.base >= 1 ? '+' : ''}${((r / c.dataset.base - 1) * 100).toFixed(1)}%）`; },
+    });
+  }
+
   // 槓桿敏感度
   const maxL = tw ? 3 : Math.min(3, 100 / p.mm - 0.05);
   const Ls = []; for (let L = 1; L <= maxL + 1e-9; L += 0.1) Ls.push(+L.toFixed(2));
@@ -542,6 +575,7 @@ function syncCustomEmpty() {
 for (const id of fields) $(id).addEventListener('input', () => { if (st.asset === 'CUSTOM' && !data.assets.CUSTOM) return; schedule(); });
 $('ccySeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.ccy = b.dataset.c; schedule(); });
 $('repSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.report = b.dataset.r; schedule(); });
+$('fxSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.fxMode = b.dataset.m; schedule(); });
 $('scaleSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.scale = b.dataset.s; schedule(); });
 document.querySelector('.presets').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
