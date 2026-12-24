@@ -1,9 +1,9 @@
 {
   "platform": "Leverage B&H Backtester",
   "version": 1,
-  "exported": "2026-12-25（依網頁 SPY 預設值建立）",
-  "seriesName": "SPY 1.30x CHF融資Pro 區間1.1-1.5x",
-  "note": "取代 MPT 資料檔原本的「Buy & hold SPY 1.3x」（1.3 × SPY − 2.5%/252 的近似）；瑞郎融資、IBKR Pro 分級利率、槓桿 1.1–1.5x 區間再平衡、維持保證金 25%、交易成本 0.01%、估計殖利率 1.6% 扣 30% 預扣稅、2015-04-08 以 1.3x 進場",
+  "exported": "2026-12-25（由區間 1.1–1.5x 版改成每月再平衡）",
+  "seriesName": "SPY 1.30x CHF融資Pro 每月",
+  "note": "取代 MPT 資料檔原本的「Buy & hold SPY 1.3x」（1.3 × SPY − 2.5%/252 的近似）；瑞郎融資、IBKR Pro 分級利率、每月再平衡、維持保證金 25%、交易成本 0.01%、估計殖利率 1.6% 扣 30% 預扣稅、2015-04-08 以 1.3x 進場",
   "params": {
     "loanCcy": "CHF",
     "twRate": 3.92,
@@ -27,9 +27,9 @@
     "intCycle": 18,
     "asset": "SPY",
     "lev": 1.3,
-    "reb": "band",
-    "bandLo": 1.1,
-    "bandHi": 1.5,
+    "reb": "monthly",
+    "bandLo": 1.2,
+    "bandHi": 1.4,
     "start": 16533,
     "end": 20818
   },

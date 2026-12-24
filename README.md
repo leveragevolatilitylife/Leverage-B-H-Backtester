@@ -40,7 +40,7 @@
 2. 把 JSON 放進 `exports/presets/`（檔名用英數字），再到 MPT repo 的 `strategies.yml` 加一筆 `source: {type: lev_preset, preset: <檔名>}`，`title` 要和設定檔的 `seriesName` 完全一樣。
 3. 每次執行 `update-data` 會依設定檔輸出 `exports/<同檔名>.csv`（A 欄日期新到舊、B 欄日報酬，結束日一律是最新資料）。
 
-目前的設定檔：`00713_2x_pledge_band190-210.json`、`tail_1.5x_chf_band1.3-1.8.json`（由 2026-12-23 的 MPT 資料檔反推，逐日誤差小於 5e-9）、`tail_1.3x_chf_monthly.json`（2026-12-24 取代 MPT 原本的 Strategic Tail Risk x1.3 近似欄）、`spy_1.3x_chf_band1.1-1.5.json`（2026-12-25 取代 MPT 原本的 Buy & hold SPY 1.3x 近似欄）。
+目前的設定檔：`00713_2x_pledge_band190-210.json`、`tail_1.5x_chf_band1.3-1.8.json`（由 2026-12-23 的 MPT 資料檔反推，逐日誤差小於 5e-9）、`tail_1.3x_chf_monthly.json`（2026-12-24 取代 MPT 原本的 Strategic Tail Risk x1.3 近似欄）、`spy_1.3x_chf_monthly.json`（2026-12-25 取代 MPT 原本的 Buy & hold SPY 1.3x 近似欄）。
 
 ## 資料來源與更新頻率
 
