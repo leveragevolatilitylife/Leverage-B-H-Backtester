@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>槓桿存股回測平台｜質押與外幣融資</title>
-<meta name="claude:search" content="槓桿存股回測平台：用台股（0050、00713、2330、2546）質押或美股（SPY、QQQ、Strategic Tail Risk）外幣融資取得借款，回買標的維持固定槓桿，比較每日、每月、每季、每年或維持率區間再平衡的結果。可切換美元、瑞郎、日圓借款，看利息、匯率損益、追繳次數、回撤、逐年報酬與壓力測試，並可輸出日報酬 CSV 與回測設定。深色量化終端機風格，暖陶土色點綴。">
+<meta name="claude:search" content="槓桿存股回測平台：用台股（0050、00713、2330、2546）質押或美股（SPY、QQQ、Strategic Tail Risk）外幣融資取得借款，回買標的維持固定槓桿，比較每日、每月、每季、每年或維持率區間再平衡的結果。可切換美元、瑞郎、日圓或瑞郎日圓各半借款，看利息、匯率損益、追繳次數、回撤、逐年報酬與壓力測試，並可輸出日報酬 CSV 與回測設定。深色量化終端機風格，暖陶土色點綴。">
 <meta name="description" content="回測台股股票質押與美股外幣融資（USD/CHF/JPY）的槓桿存股，含利息、維持率與再平衡設定。歷史回測不代表未來績效，不構成投資建議。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Yung's Journey to FIRE">
@@ -153,7 +153,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <div class="f"><label for="callMR">追繳維持率 %</label><input type="number" id="callMR" step="1" value="140"><span class="hint">收盤維持率低於此值，即賣股還款回到目標槓桿。</span></div>
     </div>
     <div id="usLoan">
-      <div class="f"><span class="lbl">借款幣別</span><div class="seg" id="ccySeg"><button data-c="USD">美元</button><button data-c="CHF">瑞郎</button><button data-c="JPY">日圓</button></div></div>
+      <div class="f"><span class="lbl">借款幣別</span><div class="seg" id="ccySeg"><button data-c="USD">美元</button><button data-c="CHF">瑞郎</button><button data-c="JPY">日圓</button><button data-c="MIX" title="瑞郎、日圓各借一半">瑞日各半</button></div></div>
       <div class="f"><label for="rateMode">融資利率</label>
         <select id="rateMode"><option value="pro" selected>IBKR Pro 分級（自動）</option><option value="lite">IBKR Lite（基準 +2.5%）</option><option value="manual">自訂利差</option></select>
         <span class="hint" id="rateHint"></span></div>
@@ -289,7 +289,7 @@ tbody tr:hover td{background:var(--bg-panel-hover)}
       <p class="sub">把標的下跌、融資貨幣升值、利率上升同時套在一個持倉上，看淨值剩多少、會不會被追繳，以及要補多少錢。</p>
       <div class="stin">
         <div class="f"><label for="sDrop">標的跌幅 %</label><input type="number" id="sDrop" step="1" value="30"></div>
-        <div class="f" id="sFxBox"><label for="sFx">融資貨幣升值 %</label><input type="number" id="sFx" step="1" value="10"></div>
+        <div class="f" id="sFxBox"><label for="sFx" id="sFxLbl">融資貨幣升值 %</label><input type="number" id="sFx" step="1" value="10"></div>
         <div class="f"><label for="sRate">利率上升（百分點）</label><input type="number" id="sRate" step="0.25" value="2"></div>
         <div class="f"><label for="sMonths">衝擊持續（月）</label><input type="number" id="sMonths" step="1" min="0" value="12"></div>
         <div class="f"><span class="lbl">起點持倉</span><div class="seg" id="sFromSeg"><button data-f="target">目標槓桿</button><button data-f="last">回測最後一天</button></div></div>
@@ -423,6 +423,7 @@ details[open] summary::before{content:'− '}
         <li><b>IB 融資利率：</b>依 IBKR 公告方式計算：基準利率為負時以 0 計，再加分級利差，借款餘額跨級時分段加權。Pro 分級（借款幣別計）：美元 10 萬／100 萬／5,000 萬、瑞郎 9 萬／90 萬／4,600 萬、日圓 1,100 萬／1.14 億／57 億，利差依序 1.5%／1%／0.75%／0.5%（最高級最低 0.75%）；Lite 一律基準 +2.5%。全期套用 2026-12 公告的級距，未反映 IB 過去調整利差與級距的紀錄，也未計大額借款的 1% 附加費。</li>
         <li><b>基準利率的近似：</b>IB 實際用美元 Fed Funds Effective、瑞郎 SARON 與 IB 自算的日圓基準。這裡用聯準會目標區間中點、SNB 與 BOJ 政策利率代替，平時差距多在 0.1 個百分點以內。</li>
         <li><b>匯率：</b>外幣借款以外幣記帳，每日依匯率換算成美元；借款幣別升值＝債務變重，計入匯率損益。</li>
+        <li><b>瑞郎日圓各半：</b>借款市值一半借瑞郎、一半借日圓，兩筆各自計息、各自依餘額套用分級利差；每次借款或還款（建倉、再平衡、強制減碼）都把兩筆調回各半，之間各自隨匯率漂移。壓力測試假設兩者同幅度升值，歷史事件欄顯示兩者升值幅度的平均。</li>
         <li><b>股利：</b>台股用實際除息金額（除息日入帳）；美股用估計殖利率扣預扣稅後逐日均攤。可選再投入或先還款。</li>
         <li><b>追繳：</b>台股看維持率＝市值÷借款（L 倍對應 L/(L−1)）；美股看權益比＝權益÷市值。收盤跌破門檻就賣股還款，回到目標槓桿，並計賣出成本。盤中跌破不會被看到，實際追繳可能更早發生。</li>
         <li><b>再平衡：</b>固定頻率在新週期的第一個交易日收盤調回目標槓桿；「區間」只在實際槓桿超出上下限時調回。漲多會加借、跌多會賣股還款。</li>

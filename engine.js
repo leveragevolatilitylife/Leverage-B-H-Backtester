@@ -70,11 +70,11 @@
     if (i1 - i0 < 2) throw new Error('所選區間資料不足');
 
     const fxd = data.fx.d;
-    const fxOf = p.loanCcy === 'TWD' || p.loanCcy === 'USD'
-      ? () => 1
-      : makeAsof(fxd, data.fx[p.loanCcy]);
     const twdOf = makeAsof(fxd, data.fx.TWD.map((v, i, arr) => v == null ? null : v));
-    const bm = p.loanCcy === 'TWD' ? null : makeRate(data.rates[p.loanCcy]);
+    // 借款可以分成多個幣別（'MIX'＝瑞郎、日圓各半）：每個幣別各自記帳、計息、換匯；每次借還款都把各幣別調回目標比例
+    const legs = (p.loanCcy === 'MIX' ? [['CHF', 0.5], ['JPY', 0.5]] : [[p.loanCcy, 1]]).map(([c, w]) => ({
+      c, w, fxOf: c === 'TWD' || c === 'USD' ? () => 1 : makeAsof(fxd, data.fx[c]), bm: c === 'TWD' ? null : makeRate(data.rates[c]),
+    }));
     // 外幣借款利率：
     //  'pro'  ＝ IBKR Pro 分級：基準利率（負值以 0 計）＋分級利差，依借款餘額分段加權
     //  'lite' ＝ IBKR Lite：基準＋2.5%（不分級）
@@ -85,13 +85,13 @@
       JPY: [[1.1e7, 1.5], [1.14e8, 1.0], [5.7e9, 0.75], [Infinity, 0.5]],
     };
     const mode = p.rateMode || 'manual';
-    const rateOf = (d, debt) => {
-      if (p.loanCcy === 'TWD') return p.twRate;
-      const b = bm(d);
-      if (mode === 'manual') return b + (p.spread[p.loanCcy] || 0);
+    const legRate = (g, d, debt) => {
+      if (g.c === 'TWD') return p.twRate;
+      const b = g.bm(d);
+      if (mode === 'manual') return b + ((p.spread || {})[g.c] || 0);
       const b0 = Math.max(0, b);
       if (mode === 'lite') return b0 + 2.5;
-      const t = TIERS[p.loanCcy]; debt = debt > 0 ? debt : 0;
+      const t = TIERS[g.c]; debt = debt > 0 ? debt : 0;
       if (debt <= t[0][0]) return b0 + t[0][1];
       let lo = 0, acc = 0;
       for (const [hi, sp] of t) { const amt = Math.min(debt, hi) - lo; if (amt <= 0) break; acc += amt * Math.max(b0 + sp, hi === Infinity || sp <= 0.5 ? 0.75 : 0); lo = hi; }
@@ -114,23 +114,37 @@
     };
 
     // 初始建倉：自有資金 cap 買進後質押／融資，借款回買到 L 倍（只計「借款買進」部分的手續費）
-    let A = cap * L, Dl = 0, acc = 0, fx = fxOf(s.days[i0]);
+    let A = cap * L, dead = false;
+    for (const g of legs) { g.fx = g.fxOf(s.days[i0]); g.Dl = 0; g.acc = 0; }
+    const prin = () => legs.reduce((t, g) => t + g.Dl * g.fx, 0);          // 借款本金（標的幣別）
+    const accB = () => legs.reduce((t, g) => t + g.acc * g.fx, 0);         // 應計未付利息（標的幣別）
+    const setPrin = P => { for (const g of legs) g.Dl = g.w * P / g.fx; };  // 依目標比例重設各幣別本金
+    const rateNow = d => { const P = prin(); return P > 1e-12 ? legs.reduce((t, g) => t + legRate(g, d, g.Dl) * g.Dl * g.fx, 0) / P : legs.reduce((t, g) => t + legRate(g, d, g.Dl) * g.w, 0); };
+    const repay = R => { // 用標的幣別 R 還款：先還本金（各幣別調回目標比例），多的抵應計利息，再多的轉回持股
+      let P = prin() - R;
+      if (P < 0) {
+        let ex = -P; P = 0; const ab = accB();
+        if (ab > 0) { const f = Math.min(1, ex / ab); for (const g of legs) g.acc *= 1 - f; ex -= Math.min(ex, ab); }
+        A += ex;
+      }
+      setPrin(P);
+    };
     const extra = A - cap;
-    Dl = extra / fx;
+    setPrin(extra);
     A -= extra * bc;
-    let cumInt = 0, cumFx = 0, cumCost = extra * bc, cumDiv = 0, cumExt = 0, calls = 0, rebs = 0, pays = 0, dead = false;
+    let cumInt = 0, cumFx = 0, cumCost = extra * bc, cumDiv = 0, cumExt = 0, calls = 0, rebs = 0, pays = 0;
     let lastKey = periodKey(s.days[i0], p.reb), lastDue = dueKey(s.days[i0]);
     const n = i1 - i0 + 1;
     const out = { days: new Int32Array(n), eq: new Float64Array(n), twr: new Float64Array(n), A: new Float64Array(n), D: new Float64Array(n),
       lev: new Float64Array(n), mr: new Float64Array(n), rate: new Float32Array(n), bh: new Float64Array(n),
       cumInt: new Float64Array(n), cumFx: new Float64Array(n), cumCost: new Float64Array(n), cumExt: new Float64Array(n), events: [], flows: [] };
     let bh = cap, twr = cap, prevE = cap;
-    const eqNow = () => A - (Dl + acc) * fx;
+    const eqNow = () => A - prin() - accB();
     const rec = (k, d) => {
-      const D = (Dl + acc) * fx, E = A - D;
+      const P = prin(), D = P + accB(), E = A - D;
       out.days[k] = d; out.eq[k] = E; out.twr[k] = twr; out.A[k] = A; out.D[k] = D; out.bh[k] = bh;
-      out.lev[k] = E > 0 ? A / E : Infinity; out.mr[k] = Dl > 1e-12 ? A / (Dl * fx) : Infinity;
-      out.rate[k] = rateOf(d, Dl); out.cumInt[k] = cumInt; out.cumFx[k] = cumFx; out.cumCost[k] = cumCost; out.cumExt[k] = cumExt;
+      out.lev[k] = E > 0 ? A / E : Infinity; out.mr[k] = P > 1e-12 ? A / P : Infinity;
+      out.rate[k] = rateNow(d); out.cumInt[k] = cumInt; out.cumFx[k] = cumFx; out.cumCost[k] = cumCost; out.cumExt[k] = cumExt;
     };
     out.flows.push([s.days[i0], -cap]);
     rec(0, s.days[i0]);
@@ -139,12 +153,12 @@
       if (E <= 0) return 0;
       let x;
       const want = Ltarget * E - A;
-      if (want > 0) { x = want / (1 - bc + Ltarget * bc); A += x * (1 - bc); Dl += x / fx; cumCost += x * bc; }
+      if (want > 0) { x = want / (1 - bc + Ltarget * bc); A += x * (1 - bc); setPrin(prin() + x); cumCost += x * bc; }
       else if (want < 0) {
         const y = -want / (1 - Ltarget * sc); // 賣出市值 y，還款 y(1-sc)
         const yy = Math.min(y, A);
-        A -= yy; Dl -= yy * (1 - sc) / fx; cumCost += yy * sc; x = -yy;
-        if (Dl < 0) { acc += Dl; Dl = 0; if (acc < 0) { A += -acc * fx; acc = 0; } } // 多還的先抵應計利息，再轉回持股
+        A -= yy; cumCost += yy * sc; x = -yy;
+        repay(yy * (1 - sc));
       } else x = 0;
       return x;
     };
@@ -153,43 +167,48 @@
       const i = i0 + k, d = s.days[i], dPrev = s.days[i - 1];
       const dtDays = d - dPrev;
       let ext = 0;
-      // 1) 計息：本金按前一日利率單利累計，到期才處理
-      const r = rateOf(dPrev, Dl) / 100;
-      const intLoan = Dl * r * dtDays / 365;
-      acc += intLoan;
-      // 2) 匯率
-      const fxNew = fxOf(d);
-      cumFx -= (Dl + acc) * (fxNew - fx); // 借款幣別升值＝虧損
-      cumInt += intLoan * fxNew;
-      fx = fxNew;
+      for (const g of legs) {
+        // 1) 計息：本金按前一日利率單利累計，到期才處理
+        const intLoan = g.Dl * legRate(g, dPrev, g.Dl) / 100 * dtDays / 365;
+        g.acc += intLoan;
+        // 2) 匯率：借款幣別升值＝虧損
+        const fxNew = g.fxOf(d);
+        cumFx -= (g.Dl + g.acc) * (fxNew - g.fx);
+        cumInt += intLoan * fxNew;
+        g.fx = fxNew;
+      }
       // 3) 標的漲跌與股利
       A *= 1 + s.pr[i];
       bh *= 1 + s.pr[i] + s.dr[i];
       const div = A / (1 + s.pr[i]) * s.dr[i];
       cumDiv += div;
-      if (p.divMode === 'repay' && Dl + acc > 0) {
-        const pay = Math.min(div, (Dl + acc) * fx); let left = pay / fx;
-        const pa = Math.min(acc, left); acc -= pa; left -= pa; Dl -= left; A += div - pay;
+      if (p.divMode === 'repay' && prin() + accB() > 0) {
+        const pay = Math.min(div, prin() + accB()), ab = accB();
+        const pa = Math.min(ab, pay);
+        if (ab > 0) for (const g of legs) g.acc *= 1 - pa / ab;
+        if (pay - pa > 0) setPrin(prin() - (pay - pa));
+        A += div - pay;
       } else A += div;
       // 4) 付息日
       const dk = dueKey(d);
-      if (dk !== lastDue && acc > 0 && !dead) {
-        const amt = acc * fx;
-        if (intMode === 'cap') Dl += acc;
+      if (dk !== lastDue && accB() > 0 && !dead) {
+        const amt = accB();
+        if (intMode === 'cap') for (const g of legs) g.Dl += g.acc;
         else if (intMode === 'sell') { const y = Math.min(A, amt / (1 - sc)); A -= y; cumCost += y * sc; }
         else { ext = amt; cumExt += amt; out.flows.push([d, -amt]); }
-        acc = 0; pays++;
+        for (const g of legs) g.acc = 0;
+        pays++;
       }
       lastDue = dk;
 
       let E = eqNow();
       if (E <= 0 && !dead) {
         dead = true; out.events.push({ day: d, k, type: 'wipe', note: '淨值歸零' });
-        A = 0; Dl = 0; acc = 0; E = 0;
+        A = 0; for (const g of legs) { g.Dl = 0; g.acc = 0; } E = 0;
       }
       if (!dead) {
         // 5) 追繳 / 保證金不足 → 賣股還款回到目標槓桿（看本金：台股維持率＝市值÷借款本金；IB 看已入帳的借款）
-        const D = Dl * fx;
+        const D = prin();
         const mr = D > 0 ? A / D * 100 : Infinity, eqr = A > 0 ? (A - D) / A * 100 : 100;
         const breach = p.callType === 'mr' ? (D > 0 && mr < p.callMR) : (eqr < p.mm);
         let done = false;
