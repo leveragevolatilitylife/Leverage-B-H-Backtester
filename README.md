@@ -47,7 +47,7 @@
 - `stock-data-collection@data`：台股價格、SPY、QQQ、匯率、BOJ／SNB 利率（平日 14:00）
 - `backtest-weekly-update@data` 的「台股波動率輪換策略回測」xlsx：0050、2330、00713 的現金股利欄（每週五）
   → 週五之前的新除息，要等該檔週更後才會補進來
-- `MPT-allocation-backtester@main` 的 `multi_strategy_data.xlsx`：Strategic Tail Risk 歷史日報酬（每週六）；之後的日子用 `volatility-thermometer-model` 的模型延伸
+- Strategic Tail Risk（美股交易日的 1 倍日報酬）：`data/strs_backtest.csv`（自建回測 STRS，2012-01-05～2025-05-28；換新版 STRS 時執行 `python3 scripts/import_strs.py STRS_xxxxxx.xlsx --until 2025-05-28`）＋ `volatility-thermometer-model` 的 Barometer 模型（2025-05-29 起，VTS 訊號實際回測）。MPT 回測平台的 Strategic Tail Risk 欄也讀同一個 CSV。
 - `TWN-rotation-strategy-backtester@main` 的 `src/data/fed_rates.json`：FOMC 決議（2015-12 起）；更早的美元利率寫在 `build_data.py` 的 `USD_HIST`
 - 2546 的除權息是手動核對的表（`FIX_2546`、`DIV_2546`、`STOCK_2546`），新的除權息請補在這三個表（MPT repo 的 `scripts/build_multi_strategy_data.py` 有同一份表，兩邊要一起改）
 

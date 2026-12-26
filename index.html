@@ -434,7 +434,7 @@ details[open] summary::before{content:'− '}
         <li><b>台股股利：</b>0050、2330、00713 取自 <code>backtest-weekly-update</code>「台股波動率輪換策略回測」各還原股價分頁的現金股利欄，除息日入帳並再投入（總報酬）。2546 用已核對過的除權息表，並修正股價序列提前回溯股票股利造成的跳動；2026-08-10 股票股利 0.12 股以除權日收盤價計入。</li>
         <li><b>Strategic Tail Risk：</b>MPT 資料檔最新日之後的日子，用 <code>volatility-thermometer-model</code> 的模型日報酬延伸。</li>
         <li><b>美股：</b>SPY（1995 起）、QQQ（2003 起）為收盤價，不含息。</li>
-        <li><b>Strategic Tail Risk：</b>multi_strategy_data.xlsx 的 1 倍日報酬，使用台股交易日曆，美股獨有的交易日沒有計入。</li>
+        <li><b>Strategic Tail Risk：</b>1 倍日報酬，使用美股交易日。2012-01-05～2025-05-28 是自建回測（SPY／IYR／KO／CAOS 輪換，換倉日用開盤價成交；2018 年以前的訊號是 Barometer 模型回推的，不是 VTS 實際發出的訊號），2025-05-29 起是依 VTS 訊號的實際回測（Volatility Barometer 模型）。未計交易成本與股息。</li>
         <li><b>匯率與利率：</b>Forex_Historical_Data.xlsx 的 USD/JPY、CHF/USD、USD/TWD 與 BOJ、SNB 利率；美元基準利率為 FOMC 目標利率（2015-12 起取自輪動回測工作台的 fed_rates.json，之前為手動整理），決議次日生效。</li>
       </ul>
       <h3>壓力測試</h3>

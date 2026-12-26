@@ -5,7 +5,7 @@
   --stock  Stock_data_collection.xlsx   （stock-data-collection@data）
   --forex  Forex_Historical_Data.xlsx   （stock-data-collection@data）
   --twn    台股波動率輪換策略回測__TWN_Stocks_VIX_Strategy_.xlsx（backtest-weekly-update@data）：台股現金股利
-  --mpt    multi_strategy_data.xlsx     （MPT-allocation-backtester@main，公開）：Strategic Tail Risk
+  --barometer Volatility_Barometer_model.xlsx（volatility-thermometer-model）＋ data/strs_backtest.csv：Strategic Tail Risk
   --fed    fed_rates.json               （TWN-rotation-strategy-backtester@main src/data，公開）
   --out    data.json
 結束碼：0＝已寫入新檔、10＝內容與既有檔相同、其他＝失敗（驗證不過時不寫檔）
@@ -78,14 +78,14 @@ dn = lambda ix: [int((t - EPOCH).days) for t in ix]
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', required=True); ap.add_argument('--forex', required=True)
-    ap.add_argument('--mpt', required=True); ap.add_argument('--fed', required=True); ap.add_argument('--twn', required=True)
+    ap.add_argument('--mpt', default=None, help='（不再使用，保留相容）'); ap.add_argument('--fed', required=True); ap.add_argument('--twn', required=True)
     ap.add_argument('--out', default='data.json')
-    ap.add_argument('--barometer', default=None, help='Volatility_Barometer_model.xlsx：把 Strategic Tail Risk 延伸到 MPT 資料檔最新日之後')
-    ap.add_argument('--tw-calendar', default=None, help='延伸 Strategic Tail Risk 用的台股日曆（每行一個日期；MPT 的 build_multi_strategy_data.py --dates-out 產生）')
+    ap.add_argument('--barometer', default=None, help='Volatility_Barometer_model.xlsx：Strategic Tail Risk 在 data/strs_backtest.csv 之後的 VTS 訊號回測（必填）')
+    ap.add_argument('--tw-calendar', default=None, help='（不再使用，保留相容；Strategic Tail Risk 改用美股交易日）')
+    ap.add_argument('--strs', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'strs_backtest.csv'), help='Strategic Tail Risk 自建回測（scripts/import_strs.py 產生）')
     a = ap.parse_args()
 
     tw = by_date(sheet(a.stock, 'TWN historical data'), 'Date')
-    mp = by_date(sheet(a.mpt, 'Strategies'), 'Date')
     al = by_date(sheet(a.forex, 'Data alignment'), 'c0')
     nq = by_date(sheet(a.stock, 'NASDAQ historical data'), 'Date')
     jp = by_date(sheet(a.forex, 'BBD-JPY (1995-)'), 'Date')
@@ -132,29 +132,31 @@ def main():
     q = q[q.index.dayofweek < 5]
     assets['QQQ'] = dict(name='QQQ 那斯達克100 ETF', ccy='USD', market='US', d=dn(q.index), c=[round(x, 4) for x in q],
                          dyDefault=0.7, note='收盤價（不含息，2003 起）；股息以年化殖利率參數逐日計入')
-    tr = num(mp['Strategic  Tail Risk Strategy']).loc['2015-04-09':].fillna(0.0)
-    if a.barometer:  # 與 MPT 的 build_multi_strategy_data.py 相同規則：美股日報酬依台股日曆複利合併；區間內沒有美股交易日＝0；缺資料就停
-        wb = openpyxl.load_workbook(a.barometer, read_only=True, data_only=True)
-        bar = {pd.Timestamp(r[0]).normalize(): float(r[40]) for r in wb['VTS (Strategic Tail Risk)'].iter_rows(values_only=True)
-               if len(r) > 40 and hasattr(r[0], 'year') and isinstance(r[40], (int, float)) and not isinstance(r[40], bool)}
-        wb.close()
-        spyc = [c for c in nq.columns if c.startswith('SPY') and 'Close' in c][0]
-        usd = set(num(nq[spyc]).dropna().index)
-        usd = sorted(usd)
-        cal = sorted(pd.Timestamp(x.strip()) for x in open(a.tw_calendar)) if a.tw_calendar else list(twp.index)
-        ext, d0 = [], tr.index[-1]
-        for t in [x for x in cal if x > tr.index[-1] and x <= usd[-1]]:  # 美股資料還沒更新的日子不延伸
-            days = [u for u in usd if d0 < u <= t]
-            if not all(u in bar for u in days): break
-            g = 1.0
-            for u in days: g *= 1 + bar[u]
-            ext.append((t, g - 1)); d0 = t
-        if ext:
-            tr = pd.concat([tr, pd.Series(dict(ext))])
-            log.append(f'TAIL: 以 Barometer 模型延伸 {len(ext)} 天（{ext[0][0].date()} → {ext[-1][0].date()}）')
+    # Strategic Tail Risk：美股交易日的 1 倍日報酬
+    #   data/strs_backtest.csv 最後一天（含）以前＝自建回測（STRS_*.xlsx「real trade」，scripts/import_strs.py 產生）
+    #   之後＝Volatility_Barometer_model.xlsx「VTS (Strategic Tail Risk)」第 40 欄（VTS 訊號實際回測）
+    if not a.barometer:
+        raise SystemExit('需要 --barometer（Strategic Tail Risk 的 VTS 訊號回測段）')
+    hist = pd.read_csv(a.strs, comment='#', parse_dates=['Date']).set_index('Date')['Return'].astype(float)
+    wb = openpyxl.load_workbook(a.barometer, read_only=True, data_only=True)
+    bar = {pd.Timestamp(r[0]).normalize(): float(r[40]) for r in wb['VTS (Strategic Tail Risk)'].iter_rows(values_only=True)
+           if len(r) > 40 and hasattr(r[0], 'year') and isinstance(r[40], (int, float)) and not isinstance(r[40], bool)}
+    wb.close()
+    spyc = [c for c in nq.columns if c.startswith('SPY') and 'Close' in c][0]
+    usd = sorted(num(nq[spyc]).dropna().index)
+    miss = [d for d in usd if hist.index[0] <= d <= hist.index[-1] and d not in hist.index]
+    if miss: raise SystemExit(f'{a.strs} 缺 {len(miss)} 個美股交易日（例如 {miss[0].date()}）')
+    ext = []
+    for d in [x for x in usd if x > hist.index[-1]]:
+        if d not in bar: break  # Barometer 模型還沒更新到的日子不延伸
+        ext.append((d, bar[d]))
+    if not ext or ext[0][0] != min(x for x in usd if x > hist.index[-1]):
+        raise SystemExit(f'Barometer 模型沒有接上 {a.strs} 的最後一天 {hist.index[-1].date()}')
+    tr = pd.concat([hist, pd.Series(dict(ext))])
+    log.append(f'TAIL: 自建回測 {len(hist)} 天（{hist.index[0].date()} → {hist.index[-1].date()}）＋ Barometer 模型 {len(ext)} 天（→ {ext[-1][0].date()}）')
     assets['TAIL'] = dict(name='Strategic Tail Risk（VTS）', ccy='USD', market='US', strategy=True, d=dn(tr.index),
                           r=[round(float(x), 7) for x in tr],
-                          note='MPT 回測平台資料檔的 1 倍日報酬（台股交易日曆，美股獨有交易日未計入）')
+                          note=f'1 倍日報酬（美股交易日）：{hist.index[-1].date()} 以前為自建回測（STRS，2018 年前的訊號由 Barometer 模型回推），之後為 VTS 訊號實際回測（Barometer 模型）；未計成本')
 
     fx = pd.DataFrame({'JPY': num(al['JPY/USD']), 'CHF': num(al['CHF/USD']), 'TWD': num(al['USD/TWD'])})
     fx = fx[fx.index.dayofweek < 5].dropna(subset=['JPY', 'CHF'])
