@@ -26,7 +26,7 @@ const kindOf = a => a === 'TAIL' ? 'TAIL' : (a === '2330' || a === '2546') ? 'TW
 
 let data = null;
 const st = { asset: '00713', ccy: 'CHF', report: 'native', scale: 'log', start: null, end: null };
-const fields = ['sDrop', 'sFx', 'sRate', 'sMonths', 'intMode', 'intCycle', 'rateMode', 'lev', 'reb', 'bandA', 'bandB', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
+const fields = ['sDrop', 'sFx', 'sRate', 'sMonths', 'intMode', 'intCycle', 'rateMode', 'lev', 'reb', 'bandA', 'bandB', 'twRateMode', 'twTier', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
 
 const isTW = () => data.assets[st.asset].ccy === 'TWD';
 
@@ -52,6 +52,19 @@ function syncUI() {
   $('customBox').classList.toggle('hide', st.asset !== 'CUSTOM');
   $('bandBox').classList.toggle('hide', $('reb').value !== 'band');
   $('spreadBox').classList.toggle('hide', $('rateMode').value !== 'manual');
+  {
+    const hist = $('twRateMode').value === 'hist', tier = twTierOf(), tn = tier === 'lim' ? '限定標的' : '精選標的';
+    $('twTierBox').classList.toggle('hide', !hist); $('twRateBox').classList.toggle('hide', hist);
+    if (hist && data.rates.TWD_PLEDGE) {
+      const d0 = toDay($('start').value) || 0;
+      $('twRateHint').textContent = `${tn}：回測起點 ${twNow(tier, d0).toFixed(2)}%、現行 ${twNow(tier, 1e9).toFixed(2)}%，整筆借款隨公告利率浮動。2021 年以前依央行重貼現率推估。`;
+    } else $('twRateHint').textContent = '';
+    const tb = $('twRateTable');
+    if (tb && !tb.dataset.done && data.rates.TWD_PLEDGE) {
+      tb.dataset.done = 1;
+      tb.innerHTML = data.rates.TWD_PLEDGE.map(x => `${ymd(x[0])} ${x[1].toFixed(2)}${x[2] !== x[1] ? '／' + x[2].toFixed(2) : ''}%${x[3] === 'est' ? '（推估）' : ''}`).join('、') + '（精選／限定）。';
+    }
+  }
   const im = $('intMode').value, cyc = tw ? `每 ${+$('intCycle').value || 18} 個月` : '每月';
   $('intHint').textContent = im === 'cap' ? `${cyc}把利息加進借款本金，不拿錢出來；槓桿會隨利息慢慢升高，要靠再平衡或漲幅拉回。`
     : im === 'sell' ? `${cyc}賣出標的支付利息，借款本金不變，持股慢慢變少。`
@@ -89,11 +102,13 @@ function syncUI() {
   $('assetNote').textContent = a.note || '';
 }
 
+const twTierOf = () => $('twTier').value === 'auto' ? (st.asset === '2546' ? 'lim' : 'sel') : $('twTier').value;
+const twNow = (tier, d) => { const t = data.rates.TWD_PLEDGE; let v = t[0]; for (const x of t) if (x[0] <= d) v = x; return tier === 'lim' ? v[2] : v[1]; };
 function params(over) {
   const tw = isTW();
   const p = {
     asset: st.asset, start: toDay($('start').value), end: toDay($('end').value), lev: +$('lev').value,
-    loanCcy: tw ? 'TWD' : st.ccy, rateMode: $('rateMode').value, intMode: $('intMode').value, intCycle: +$('intCycle').value || 18, twRate: +$('twRate').value, spread: { USD: +$('spread').value, CHF: +$('spread').value, JPY: +$('spread').value },
+    loanCcy: tw ? 'TWD' : st.ccy, rateMode: $('rateMode').value, intMode: $('intMode').value, intCycle: +$('intCycle').value || 18, twRate: +$('twRate').value, twRateMode: $('twRateMode').value, twTier: twTierOf(), twShift: 0, spread: { USD: +$('spread').value, CHF: +$('spread').value, JPY: +$('spread').value },
     reb: $('reb').value, buyCost: +$('buyCost').value, sellCost: +$('sellCost').value,
     callType: tw ? 'mr' : 'margin', callMR: +$('callMR').value, mm: +$('mm').value, divMode: $('divMode').value,
     divYield: st.asset === 'CUSTOM' ? 0 : +$('divYield').value, whTax: +$('whTax').value, capital: +$('capital').value || 1e6,
@@ -172,13 +187,19 @@ function compute() {
   rows.push({ name: '1x 不借款', me: false, m: mb, o: { cumInt: [0], cumFx: [0], calls: 0, n: 1, twr: o.bh } });
   const extraSets = [];
   if (tw) {
+    const hist = p.twRateMode === 'hist';
     for (const dr of [-2, -1, 0, 1, 2]) {
       const r = Math.max(0, p.twRate + dr);
-      const oo = dr === 0 ? o : E.run(data, params({ twRate: r }));
-      rows.push(rowOf(`質押 ${r.toFixed(2)}%${dr ? `（${dr > 0 ? '+' : '−'}${Math.abs(dr)}%）` : '（目前）'}`, oo, dr === 0));
+      const oo = dr === 0 ? o : E.run(data, params(hist ? { twShift: dr } : { twRate: r }));
+      const sg = dr ? `（${dr > 0 ? '+' : '−'}${Math.abs(dr)}%）` : '（目前）';
+      rows.push(rowOf(hist ? (dr ? `歷年利率 ${dr > 0 ? '+' : '−'}${Math.abs(dr)}%` : '歷年利率（目前）') : `質押 ${r.toFixed(2)}%${sg}`, oo, dr === 0));
+    }
+    if (hist) { // 對照：全期固定在現行利率
+      const cur = twNow(p.twTier, 1e9);
+      rows.push(rowOf(`全期固定 ${cur.toFixed(2)}%（現行利率）`, E.run(data, params({ twRateMode: 'fixed', twRate: cur })), false));
     }
     $('cmpTitle').textContent = '質押利率敏感度';
-    $('cmpSub').textContent = '同樣的槓桿與再平衡，借款利率上下各 1、2 個百分點（最低 0%）。台股質押全期用固定利率，實際利率會隨央行與券商方案變動。';
+    $('cmpSub').textContent = hist ? '同樣的槓桿與再平衡，歷年利率整條上下平移 1、2 個百分點（最低 0%），最後一列是全期都用現行利率的對照。' : '同樣的槓桿與再平衡，借款利率上下各 1、2 個百分點（最低 0%）。台股質押全期用固定利率，實際利率會隨央行與券商方案變動。';
   } else {
     for (const c of ['USD', 'CHF', 'JPY', 'MIX']) {
       const oo = c === st.ccy ? o : E.run(data, params({ loanCcy: c }));
@@ -423,7 +444,7 @@ function localStamp() { const d = new Date(), z = n => String(n).padStart(2, '0'
 function bandText(tw) { const A = +$('bandA').value, B = +$('bandB').value; return tw ? `維持率 ${Math.min(A, B)}–${Math.max(A, B)}%` : `槓桿 ${Math.min(A, B)}–${Math.max(A, B)}x`; }
 function autoName(p, tw) {
   const code = st.asset === 'CUSTOM' ? 'Custom' : st.asset === 'TAIL' ? 'Strategic Tail Risk' : st.asset;
-  const loan = tw ? `質押${p.twRate}%` : `${p.loanCcy === 'MIX' ? 'CHF+JPY各半' : p.loanCcy}融資${p.rateMode === 'pro' ? 'Pro' : p.rateMode === 'lite' ? 'Lite' : '+' + p.spread.CHF + '%'}`;
+  const loan = tw ? (p.twRateMode === 'hist' ? `質押元大歷年${p.twTier === 'lim' ? '限定' : '精選'}` : `質押${p.twRate}%`) : `${p.loanCcy === 'MIX' ? 'CHF+JPY各半' : p.loanCcy}融資${p.rateMode === 'pro' ? 'Pro' : p.rateMode === 'lite' ? 'Lite' : '+' + p.spread.CHF + '%'}`;
   const reb = p.reb === 'band' ? (tw ? `區間${Math.min(+$('bandA').value, +$('bandB').value)}-${Math.max(+$('bandA').value, +$('bandB').value)}%` : `區間${Math.min(+$('bandA').value, +$('bandB').value)}-${Math.max(+$('bandA').value, +$('bandB').value)}x`) : REB_NAME[p.reb];
   const im = p.intMode === 'cap' ? '' : p.intMode === 'sell' ? ' 賣股付息' : ' 外部付息';
   return `${code} ${p.lev.toFixed(2)}x ${loan} ${reb}${im}${p.report === 'TWD' && !tw ? ' TWD' : ''}`;
@@ -440,7 +461,7 @@ function settingsRows() {
     ...(() => { const ex = exportSeries(), k = ex.days.length; return k && (ex.days[0] !== o.days[0] || k !== n) ? [['輸出期間', `${ymd(ex.days[0])} → ${ymd(ex.days[k - 1])}（${k} 個台股交易日；進場時的持倉狀態延續自回測起點）`]] : []; })(),
     ['目標槓桿', `${p.lev.toFixed(2)}x` + (tw && p.lev > 1 ? `（維持率 ${(p.lev / (p.lev - 1) * 100).toFixed(0)}%）` : !tw && p.lev > 1 ? `（權益比 ${(100 / p.lev).toFixed(1)}%）` : '')],
     ['借款方式', tw ? '元大證金質押' : p.loanCcy === 'MIX' ? 'IB 外幣融資，瑞郎（CHF）與日圓（JPY）各借一半（每次借還款調回各半）' : `IB 外幣融資，借 ${CCY_NAME[p.loanCcy]}（${p.loanCcy}）`],
-    ['借款利率', tw ? `固定年利率 ${p.twRate}%` : `${RATE_MODE[p.rateMode]}；基準＝${BENCH[p.loanCcy]}${p.rateMode === 'manual' ? `；利差 +${p.spread.CHF}%` : ''}`],
+    ['借款利率', tw ? (p.twRateMode === 'hist' ? `元大證金歷年專案利率（${p.twTier === 'lim' ? '限定' : '精選'}標的；2021 年以前依央行重貼現率推估；現行 ${twNow(p.twTier, 1e9).toFixed(2)}%）` : `固定年利率 ${p.twRate}%`) : `${RATE_MODE[p.rateMode]}；基準＝${BENCH[p.loanCcy]}${p.rateMode === 'manual' ? `；利差 +${p.spread.CHF}%` : ''}`],
     ['平均借款利率', `${(rs / n).toFixed(3)}%`],
     ['付息方式', `${INT_MODE[p.intMode]}；${tw ? `每 ${p.intCycle} 個月結算` : 'IB 每月入帳'}`],
     ['再平衡', p.reb === 'band' ? `區間：${bandText(tw)} 超出才調回目標` : p.reb === 'none' ? '不再平衡（只在追繳時減碼）' : `${REB_NAME[p.reb]}（新週期第一個交易日收盤調回目標）`],

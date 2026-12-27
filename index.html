@@ -148,7 +148,12 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <div class="grp">
     <h3>04 借款</h3>
     <div id="twLoan">
-      <div class="f"><label for="twRate">質押借款年利率 %</label><input type="number" id="twRate" step="0.01" value="3.92"><span class="hint">預設為元大證金 2026-07 起專案利率，請改成你的實際利率。全期固定。</span></div>
+      <div class="f"><label for="twRateMode">質押利率</label>
+        <select id="twRateMode"><option value="hist" selected>元大證金歷年專案利率</option><option value="fixed">全期固定</option></select>
+        <span class="hint" id="twRateHint"></span></div>
+      <div class="f" id="twTierBox"><label for="twTier">專案標的類別</label>
+        <select id="twTier"><option value="auto" selected>依標的自動</option><option value="sel">精選標的</option><option value="lim">限定標的</option></select></div>
+      <div class="f" id="twRateBox"><label for="twRate">質押借款年利率 %</label><input type="number" id="twRate" step="0.01" value="3.92"><span class="hint">預設為元大證金 2026-07 起專案利率，請改成你的實際利率。全期固定。</span></div>
       <div class="f"><label for="intCycle">付息週期（月）</label><input type="number" id="intCycle" step="1" min="1" value="18"><span class="hint">元大證金質押可借新還舊，本金不必還，利息每 18 個月結算一次。</span></div>
       <div class="f"><label for="callMR">追繳維持率 %</label><input type="number" id="callMR" step="1" value="140"><span class="hint">收盤維持率低於此值，即賣股還款回到目標槓桿。</span></div>
     </div>
@@ -423,6 +428,7 @@ details[open] summary::before{content:'− '}
         <li><b>IB 融資利率：</b>依 IBKR 公告方式計算：基準利率為負時以 0 計，再加分級利差，借款餘額跨級時分段加權。Pro 分級（借款幣別計）：美元 10 萬／100 萬／5,000 萬、瑞郎 9 萬／90 萬／4,600 萬、日圓 1,100 萬／1.14 億／57 億，利差依序 1.5%／1%／0.75%／0.5%（最高級最低 0.75%）；Lite 一律基準 +2.5%。全期套用 2026-12 公告的級距，未反映 IB 過去調整利差與級距的紀錄，也未計大額借款的 1% 附加費。</li>
         <li><b>基準利率的近似：</b>IB 實際用美元 Fed Funds Effective、瑞郎 SARON 與 IB 自算的日圓基準。這裡用聯準會目標區間中點、SNB 與 BOJ 政策利率代替，平時差距多在 0.1 個百分點以內。</li>
         <li><b>匯率：</b>外幣借款以外幣記帳，每日依匯率換算成美元；借款幣別升值＝債務變重，計入匯率損益。</li>
+        <li><b>元大證金質押利率：</b>預設用歷年專案利率，整筆借款都依當天適用的利率計息（合約規定已借部位隨公告利率浮動）。0050、00713、2330 用精選標的利率，2546 用限定標的利率，也可以手動選。2021 年以前沒有公告紀錄，用央行重貼現率加 0.175% 推估；只知道區間、不知道生效日的段落，生效日取央行調息後的下一個季初。利率表：<span id="twRateTable"></span></li>
         <li><b>瑞郎日圓各半：</b>借款市值一半借瑞郎、一半借日圓，兩筆各自計息、各自依餘額套用分級利差；每次借款或還款（建倉、再平衡、強制減碼）都把兩筆調回各半，之間各自隨匯率漂移。壓力測試假設兩者同幅度升值，歷史事件欄顯示兩者升值幅度的平均。</li>
         <li><b>股利：</b>台股用實際除息金額（除息日入帳）；美股用估計殖利率扣預扣稅後逐日均攤。可選再投入或先還款。</li>
         <li><b>追繳：</b>台股看維持率＝市值÷借款（L 倍對應 L/(L−1)）；美股看權益比＝權益÷市值。收盤跌破門檻就賣股還款，回到目標槓桿，並計賣出成本。盤中跌破不會被看到，實際追繳可能更早發生。</li>

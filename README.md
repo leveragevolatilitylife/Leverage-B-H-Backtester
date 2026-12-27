@@ -68,3 +68,6 @@ node scripts/export_series.js data.json exports
 - 計算方式、IB 分級利率與未計入的項目，見網頁最下方「計算方式與資料來源」。
 - 若改成公開 repo，`data.json` 內含 Strategic Tail Risk 的逐日報酬，公開前請確認訂閱條款。
 - 本網站內容僅為個人資料整理與策略追蹤工具，不構成任何投資建議。
+
+## 台股質押利率
+預設用元大證金歷年專案利率（`scripts/build_data.py` 的 `TW_PLEDGE` 表 → `data.json` 的 `rates.TWD_PLEDGE`：生效日、精選標的、限定標的、依據）。2021 年以前用央行重貼現率 +0.175% 推估；只知道區間的段落生效日取央行調息後的季初。整筆借款依當天利率計息（已借部位隨公告浮動）。有新公告時在表尾加一列。設定檔沒有 `twRateMode` 時沿用固定利率 `twRate`（MPT 用的 00713 設定檔不受影響）。

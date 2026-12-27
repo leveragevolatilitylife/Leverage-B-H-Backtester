@@ -75,6 +75,23 @@ num = lambda s: pd.to_numeric(s, errors='coerce')
 dn = lambda ix: [int((t - EPOCH).days) for t in ix]
 
 
+# 元大證金有價證券擔保放款（股票質押）專案利率，年利率 %：(生效日, 精選標的, 限定標的, 依據)
+# 依據 'ann'＝使用者整理的官網公告與報導（2026-12）；'est'＝推估：
+#   2021 年以前沒有公告紀錄，用央行重貼現率 + 0.175%（＝2021 年 1.30% 與當時重貼現率 1.125% 的差）
+#   資料只寫出區間或沒寫生效日的段落，生效日取央行調息後的下一個季初（元大證金每年 1、4、7、10 月 1 日可調整）
+#   2024-04 以前沒有分精選／限定，兩者同值；2025 年初限定標的沿用 2024 下半年
+# 已借款部位隨新公告利率浮動計息（合約條款），所以回測整筆借款都依當天適用的利率計息
+TW_PLEDGE = [
+    ('2014-01-01', 2.05, 2.05, 'est'), ('2015-09-25', 1.93, 1.93, 'est'), ('2015-12-18', 1.80, 1.80, 'est'),
+    ('2016-03-25', 1.68, 1.68, 'est'), ('2016-07-01', 1.55, 1.55, 'est'), ('2020-03-20', 1.30, 1.30, 'est'),
+    ('2021-01-01', 1.30, 1.30, 'ann'), ('2022-04-01', 1.56, 1.56, 'est'), ('2022-07-01', 1.69, 1.69, 'est'),
+    ('2022-10-03', 1.81, 1.81, 'ann'), ('2023-01-01', 2.06, 2.06, 'est'), ('2023-04-01', 2.18, 2.18, 'est'),
+    ('2024-04-01', 2.27, 2.52, 'ann'), ('2024-07-01', 2.56, 2.72, 'ann'), ('2024-07-12', 2.84, 2.88, 'ann'),
+    ('2025-01-01', 2.76, 2.88, 'est'), ('2025-03-18', 2.68, 2.88, 'ann'), ('2025-06-23', 2.48, 2.68, 'ann'),
+    ('2026-02-24', 2.59, 2.79, 'ann'), ('2026-04-23', 2.89, 2.89, 'ann'), ('2026-07-01', 3.92, 3.98, 'ann'),
+]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stock', required=True); ap.add_argument('--forex', required=True)
@@ -187,10 +204,11 @@ def main():
             r = s.pct_change().abs()
             if (s <= 0).any() or r.max() > 0.35:
                 raise SystemExit(f'{k} 價格異常（非正值或單日變動 {r.max():.1%}）')
-    if min(len(rates[c]) for c in rates) < 2:
+    if min(len(rates[c]) for c in ('JPY', 'CHF', 'USD') if c in rates) < 2:
         raise SystemExit('利率資料不足')
 
     last = max(max(v['d']) for v in assets.values())
+    rates['TWD_PLEDGE'] = [[dn([pd.Timestamp(d)])[0], sel, lim, src] for d, sel, lim, src in TW_PLEDGE]
     data = dict(updated=str((EPOCH + pd.Timedelta(days=last)).date()), assets=assets, fx=fxo, rates=rates)
     s = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
     for line in log:

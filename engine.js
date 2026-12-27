@@ -53,7 +53,7 @@
 
   /* 主回測
    * p: {asset, start, end (epoch days), lev, loanCcy:'TWD'|'USD'|'CHF'|'JPY',
-   *     twRate, spread:{USD,CHF,JPY}, reb:'none'|'daily'|'weekly'|'monthly'|'quarterly'|'yearly'|'band',
+   *     twRate, twRateMode:'fixed'|'hist', twTier:'sel'|'lim', twShift, spread:{USD,CHF,JPY}, reb:'none'|'daily'|'weekly'|'monthly'|'quarterly'|'yearly'|'band',
    *     bandLo, bandHi (以槓桿倍數表示), buyCost, sellCost (%), callType:'mr'|'margin',
    *     callMR (%), mm (%), divMode:'reinvest'|'repay', divYield, whTax, divTax, capital, report:'native'|'TWD'}
    */
@@ -84,9 +84,14 @@
       CHF: [[9e4, 1.5], [9e5, 1.0], [4.6e7, 0.75], [Infinity, 0.5]],
       JPY: [[1.1e7, 1.5], [1.14e8, 1.0], [5.7e9, 0.75], [Infinity, 0.5]],
     };
+    // 台股質押利率：'fixed'（預設，全期 p.twRate）或 'hist'（元大證金歷年專案利率 data.rates.TWD_PLEDGE，
+    // 精選／限定標的依 p.twTier，加上 p.twShift 個百分點；已借部位隨公告利率浮動）
+    const tp = data.rates && data.rates.TWD_PLEDGE;
+    const twHist = p.twRateMode === 'hist' && tp ? makeAsof(tp.map(x => x[0]), tp.map(x => x[p.twTier === 'lim' ? 2 : 1])) : null;
+    const twRateAt = d => twHist ? Math.max(0, twHist(d) + (p.twShift || 0)) : p.twRate;
     const mode = p.rateMode || 'manual';
     const legRate = (g, d, debt) => {
-      if (g.c === 'TWD') return p.twRate;
+      if (g.c === 'TWD') return twRateAt(d);
       const b = g.bm(d);
       if (mode === 'manual') return b + ((p.spread || {})[g.c] || 0);
       const b0 = Math.max(0, b);
