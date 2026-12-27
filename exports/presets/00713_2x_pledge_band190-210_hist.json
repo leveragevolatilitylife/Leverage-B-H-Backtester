@@ -1,9 +1,9 @@
 {
   "platform": "Leverage B&H Backtester",
   "version": 1,
-  "exported": "2026-12-23（由 multi_strategy_data.xlsx 既有欄位反推，逐日誤差 <5e-9）",
-  "seriesName": "00713 2.00x 質押3.92% 區間190-210%",
-  "note": "再平衡區間 維持率 190–210%；其餘為網頁預設值",
+  "exported": "2026-12-27（由 00713_2x_pledge_band190-210 改成元大證金歷年專案利率）",
+  "seriesName": "00713 2.00x 質押元大歷年利率 區間190-210%",
+  "note": "再平衡區間 維持率 190–210%；質押利率＝元大證金歷年專案利率（精選標的，2021 年前依央行重貼現率推估）；其餘為網頁預設值",
   "params": {
     "loanCcy": "TWD",
     "twRate": 3.92,
@@ -31,7 +31,10 @@
     "bandLo": 1.909090909090909,
     "bandHi": 2.111111111111111,
     "start": 16533,
-    "end": 20818
+    "end": 20818,
+    "twRateMode": "hist",
+    "twTier": "sel",
+    "twShift": 0
   },
   "ui": {
     "ex": {
