@@ -284,6 +284,10 @@ tbody tr:hover td{background:var(--bg-panel-hover)}
     .heat th{text-align:center}
     .heat td:first-child{text-align:right;color:var(--text-tertiary);font-family:var(--mono)}
     .h-ok{background:#121a22}.h-warn{background:rgba(var(--accent-rgb),.28)}.h-call{background:rgba(232,104,94,.38)}.h-wipe{background:#8f2f29;color:#fff}.h-me{outline:2px solid var(--accent);outline-offset:-2px}
+    #tHist tr.grp td{color:var(--heading);font-weight:600;background:rgba(var(--accent-rgb),.08);text-align:left}
+    #tHist thead th{vertical-align:bottom;white-space:nowrap}
+    #tHist thead th[colspan]{text-align:center;color:var(--heading);border-bottom:1px solid var(--border)}
+    #tHist thead th[rowspan]:first-child{text-align:left}
     .keys{display:flex;gap:14px;flex-wrap:wrap;font:11.5px var(--mono);color:var(--text-secondary);margin:8px 0 0}
     .keys i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-2px}
     .verdict{font-size:14px;color:var(--text-secondary);margin:0 0 12px}
@@ -308,9 +312,9 @@ tbody tr:hover td{background:var(--bg-panel-hover)}
           <div class="scroll"><table class="heat" id="tHeat"></table></div>
           <div class="keys"><span><i class="h-ok"></i>安全</span><span><i class="h-warn"></i>超出再平衡區間</span><span><i class="h-call"></i>追繳／強制減碼</span><span><i class="h-wipe"></i>淨值歸零</span></div>
         </div>
-        <div>
+        <div style="grid-column:1/-1">
           <h3 style="font:600 14px var(--sans);color:var(--heading);margin:4px 0 4px">歷史事件重演</h3>
-          <p class="hint" style="margin:0 0 8px">用目前所有設定，從事件開始日以目標槓桿進場，跑到事件結束日。只列出這個標的有資料的事件。</p>
+          <p class="hint" style="margin:0 0 8px">用目前所有設定（槓桿、利率、再平衡、追繳線），從事件開始日以目標槓桿進場，跑到事件結束日。只列出這個標的有資料的事件；匯率事件只列出和目前借款幣別相關的事件。匯率以每日收盤計，盤中極端走勢（例如 2015-01-15 瑞郎盤中急升）會被低估。滑鼠移到欄名上可看說明。</p>
           <div class="scroll"><table id="tHist"></table></div>
         </div>
       </div>
