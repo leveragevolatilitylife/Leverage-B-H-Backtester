@@ -74,7 +74,10 @@
     // 借款可以分成多個幣別（'MIX'＝瑞郎、日圓各半）：每個幣別各自記帳、計息、換匯；每次借還款都把各幣別調回目標比例
     // 'LOW'＝美元、瑞郎、日圓三者中借款利率最低的幣別（依當天利率與目前借款餘額的分級；同利率時不換，換幣時借款整筆換匯）
     const LOW = p.loanCcy === 'LOW';
-    const legs = (p.loanCcy === 'MIX' ? [['CHF', 0.5], ['JPY', 0.5]] : LOW ? [['USD', 0], ['CHF', 0], ['JPY', 0]] : [[p.loanCcy, 1]]).map(([c, w]) => ({
+    // 'THR'＝美元基準利率（聯準會目標中點）低於 p.thrRate 時借美元，否則借 p.thrAlt（'CHF'|'JPY'|'MIX'）
+    const THR = p.loanCcy === 'THR', thrAlt = p.thrAlt || 'CHF', thrRate = p.thrRate ?? 2.5;
+    const DYN = LOW || THR;
+    const legs = (p.loanCcy === 'MIX' ? [['CHF', 0.5], ['JPY', 0.5]] : DYN ? [['USD', 0], ['CHF', 0], ['JPY', 0]] : [[p.loanCcy, 1]]).map(([c, w]) => ({
       c, w, fxOf: c === 'TWD' || c === 'USD' ? () => 1 : makeAsof(fxd, data.fx[c]), bm: c === 'TWD' ? null : makeRate(data.rates[c]),
     }));
     // 外幣借款利率：
@@ -147,8 +150,14 @@
       if (act >= 0 && legRate(legs[act], d, P / legs[act].fx) - br < Math.max(1e-6, p.swMin ?? 0.1)) return act; // 至少便宜 swMin 個百分點才換（預設 0.1）
       return best;
     };
+    // 動態借款幣別：act＝目前狀態索引，ccNames[act]＝該狀態的幣別名稱，W[act]＝各幣別權重（USD, CHF, JPY）
+    const ccNames = LOW ? ['USD', 'CHF', 'JPY'] : THR ? ['USD', thrAlt] : null;
+    const W = LOW ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : THR ? [[1, 0, 0], thrAlt === 'MIX' ? [0, 0.5, 0.5] : thrAlt === 'JPY' ? [0, 0, 1] : [0, 1, 0]] : null;
+    const pickThr = d => legs[0].bm(d) < thrRate - 1e-9 ? 0 : 1;
+    const pick = (d, P) => LOW ? pickLow(d, P) : pickThr(d);
+    const setW = j => { act = j; W[j].forEach((w, t) => { legs[t].w = w; }); };
     const extra = A - cap;
-    if (LOW) { act = pickLow(s.days[i0], extra); legs[act].w = 1; }
+    if (DYN) setW(pick(s.days[i0], extra));
     setPrin(extra);
     A -= extra * bc;
     let cumInt = 0, cumFx = 0, cumCost = extra * bc, cumDiv = 0, cumExt = 0, calls = 0, rebs = 0, pays = 0;
@@ -157,7 +166,7 @@
     const out = { days: new Int32Array(n), eq: new Float64Array(n), twr: new Float64Array(n), A: new Float64Array(n), D: new Float64Array(n),
       lev: new Float64Array(n), mr: new Float64Array(n), rate: new Float32Array(n), bh: new Float64Array(n),
       cumInt: new Float64Array(n), cumFx: new Float64Array(n), cumCost: new Float64Array(n), cumExt: new Float64Array(n), events: [], flows: [],
-      cc: LOW ? new Int8Array(n) : null, switches: [] };
+      cc: DYN ? new Int8Array(n) : null, switches: [] };
     let bh = cap, twr = cap, prevE = cap;
     const eqNow = () => A - prin() - accB();
     const rec = (k, d) => {
@@ -198,13 +207,13 @@
         g.fx = fxNew;
       }
       // 2b) 最低利率幣別：利率排序改變就把借款整筆換到新幣別（應計利息留在原幣別，到付息日結清）
-      if (LOW && !dead) {
-        const P = prin(), j = pickLow(d, P);
+      if (DYN && !dead) {
+        const P = prin(), j = pick(d, P);
         if (j !== act) {
-          const from = legs[act].c, rf = legRate(legs[act], d, legs[act].Dl), c = P * fxSw;
-          legs[act].w = 0; legs[j].w = 1; act = j;
+          const from = ccNames[act], rf = rateNow(d), c = P * fxSw;
+          setW(j);
           setPrin(P + c); cumCost += c; cumSw += c; switches++;
-          out.switches.push({ day: d, k, from, to: legs[j].c, rFrom: rf, rTo: legRate(legs[j], d, legs[j].Dl) });
+          out.switches.push({ day: d, k, from, to: ccNames[j], rFrom: rf, rTo: rateNow(d) });
         }
       }
       // 3) 標的漲跌與股利
@@ -266,7 +275,7 @@
     }
     out.flows.push([s.days[i1], out.eq[n - 1]]);
     out.n = n; out.calls = calls; out.rebs = rebs; out.pays = pays; out.cumDiv = cumDiv; out.dead = dead; out.cap = cap;
-    out.ccy = s.ccy; out.nSwitch = switches; out.legCcy = legs.map(g => g.c);
+    out.ccy = s.ccy; out.nSwitch = switches; out.ccNames = ccNames;
     // 換算台幣
     if (p.report === 'TWD' && s.ccy === 'USD') {
       const conv = (arr) => { for (let k = 0; k < n; k++) { const t = twdOf(out.days[k]); arr[k] = arr[k] * t; } };
