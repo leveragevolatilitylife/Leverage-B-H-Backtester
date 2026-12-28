@@ -9,10 +9,10 @@ const num = (x, k = 2) => isFinite(x) ? x.toFixed(k) : '—';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = x => { if (!isFinite(x)) return '—'; const a = Math.abs(x); const s = a >= 1e8 ? (a / 1e8).toFixed(2) + ' 億' : a >= 1e4 ? (a / 1e4).toFixed(1) + ' 萬' : a.toFixed(0); return (x < 0 ? '−' : '') + s; };
 
-const COLORS = { lev: '#c9805f', bh: '#8a97a6', USD: '#5B9BD9', CHF: '#c9805f', JPY: '#D9A54B', MIX: '#9C8AD6', coral: '#E8685E', grid: '#171e26', tick: '#55626f' };
-const CCY_NAME = { USD: '美元', CHF: '瑞郎', JPY: '日圓', TWD: '台幣', MIX: '瑞郎日圓各半' };
-const LEGS = c => c === 'MIX' ? ['CHF', 'JPY'] : [c];            // 借款組成的幣別
-const UP_NAME = c => c === 'MIX' ? '瑞郎與日圓' : CCY_NAME[c];      // 「…升值」用
+const COLORS = { lev: '#c9805f', bh: '#8a97a6', USD: '#5B9BD9', CHF: '#c9805f', JPY: '#D9A54B', MIX: '#9C8AD6', LOW: '#5FB3A8', coral: '#E8685E', grid: '#171e26', tick: '#55626f' };
+const CCY_NAME = { USD: '美元', CHF: '瑞郎', JPY: '日圓', TWD: '台幣', MIX: '瑞郎日圓各半', LOW: '最低利率幣別' };
+const LEGS = c => c === 'MIX' || c === 'LOW' ? ['CHF', 'JPY'] : [c];            // 借款組成的幣別
+const UP_NAME = c => c === 'MIX' ? '瑞郎與日圓' : c === 'LOW' ? '借款幣別' : CCY_NAME[c];      // 「…升值」用
 const REB_NAME = { none: '不再平衡', daily: '每日', weekly: '每週', monthly: '每月', quarterly: '每季', yearly: '每年', band: '區間' };
 
 // 各標的預設值
@@ -26,7 +26,7 @@ const kindOf = a => a === 'TAIL' ? 'TAIL' : (a === '2330' || a === '2546') ? 'TW
 
 let data = null;
 const st = { asset: '00713', ccy: 'CHF', report: 'native', scale: 'log', start: null, end: null };
-const fields = ['sDrop', 'sFx', 'sRate', 'sMonths', 'intMode', 'intCycle', 'rateMode', 'lev', 'reb', 'bandA', 'bandB', 'twRateMode', 'twTier', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
+const fields = ['sDrop', 'sFx', 'sRate', 'sMonths', 'intMode', 'intCycle', 'rateMode', 'lev', 'reb', 'bandA', 'bandB', 'fxCost', 'swMin', 'twRateMode', 'twTier', 'twRate', 'callMR', 'spread', 'mm', 'buyCost', 'sellCost', 'divMode', 'divYield', 'whTax', 'capital', 'rf', 'start', 'end'];
 
 const isTW = () => data.assets[st.asset].ccy === 'TWD';
 
@@ -52,6 +52,7 @@ function syncUI() {
   $('customBox').classList.toggle('hide', st.asset !== 'CUSTOM');
   $('bandBox').classList.toggle('hide', $('reb').value !== 'band');
   $('spreadBox').classList.toggle('hide', $('rateMode').value !== 'manual');
+  $('lowBox').classList.toggle('hide', isTW() || st.ccy !== 'LOW');
   {
     const hist = $('twRateMode').value === 'hist', tier = twTierOf(), tn = tier === 'lim' ? '限定標的' : '精選標的';
     $('twTierBox').classList.toggle('hide', !hist); $('twRateBox').classList.toggle('hide', hist);
@@ -74,7 +75,10 @@ function syncUI() {
     const one = c => { const cps = data.rates[c], b = cps[cps.length - 1][1], b0 = Math.max(0, b); return { b, r: m === 'manual' ? b + +$('spread').value : m === 'lite' ? b0 + 2.5 : b0 + 1.5 }; };
     const BN = { USD: '聯準會目標中點', CHF: 'SNB 政策利率', JPY: 'BOJ 政策利率' };
     const tail = `${m === 'pro' ? '借款超過第一級後自動分段加權。' : ''}負利率期間基準以 0 計${m === 'manual' ? '（自訂利差模式不設下限）' : ''}。`;
-    if (st.ccy === 'MIX') {
+    if (st.ccy === 'LOW') {
+      const u = one('USD'), a = one('CHF'), j = one('JPY'), lo = [['美元', u.r], ['瑞郎', a.r], ['日圓', j.r]].sort((x, y) => x[1] - y[1])[0][0];
+      $('rateHint').textContent = `每天比較美元、瑞郎、日圓的借款利率（依目前借款餘額的分級），新幣別至少便宜 ${+$('swMin').value} 個百分點才把借款整筆換過去，換匯成本為借款市值的 ${+$('fxCost').value}%；同利率時選基準利率較低的幣別。目前${m === 'pro' ? '第一級' : ''}借款利率：美元 ${u.r.toFixed(2)}%、瑞郎 ${a.r.toFixed(2)}%、日圓 ${j.r.toFixed(2)}%（最低：${lo}）。${tail}`;
+    } else if (st.ccy === 'MIX') {
       const a = one('CHF'), j = one('JPY');
       $('rateHint').textContent = `借款市值一半瑞郎、一半日圓，各自計息；每次借款或還款時調回各半，之間隨匯率漂移。瑞郎基準（SNB）目前 ${a.b.toFixed(2)}%、日圓基準（BOJ）${j.b.toFixed(2)}%，${m === 'pro' ? '第一級' : ''}借款利率 ${a.r.toFixed(2)}% / ${j.r.toFixed(2)}%。各幣別分級依各自的借款餘額。${tail}`;
     } else {
@@ -108,7 +112,7 @@ function params(over) {
   const tw = isTW();
   const p = {
     asset: st.asset, start: toDay($('start').value), end: toDay($('end').value), lev: +$('lev').value,
-    loanCcy: tw ? 'TWD' : st.ccy, rateMode: $('rateMode').value, intMode: $('intMode').value, intCycle: +$('intCycle').value || 18, twRate: +$('twRate').value, twRateMode: $('twRateMode').value, twTier: twTierOf(), twShift: 0, spread: { USD: +$('spread').value, CHF: +$('spread').value, JPY: +$('spread').value },
+    loanCcy: tw ? 'TWD' : st.ccy, rateMode: $('rateMode').value, intMode: $('intMode').value, intCycle: +$('intCycle').value || 18, fxCost: +$('fxCost').value, swMin: +$('swMin').value, twRate: +$('twRate').value, twRateMode: $('twRateMode').value, twTier: twTierOf(), twShift: 0, spread: { USD: +$('spread').value, CHF: +$('spread').value, JPY: +$('spread').value },
     reb: $('reb').value, buyCost: +$('buyCost').value, sellCost: +$('sellCost').value,
     callType: tw ? 'mr' : 'margin', callMR: +$('callMR').value, mm: +$('mm').value, divMode: $('divMode').value,
     divYield: st.asset === 'CUSTOM' ? 0 : +$('divYield').value, whTax: +$('whTax').value, capital: +$('capital').value || 1e6,
@@ -201,9 +205,9 @@ function compute() {
     $('cmpTitle').textContent = '質押利率敏感度';
     $('cmpSub').textContent = hist ? '同樣的槓桿與再平衡，歷年利率整條上下平移 1、2 個百分點（最低 0%），最後一列是全期都用現行利率的對照。' : '同樣的槓桿與再平衡，借款利率上下各 1、2 個百分點（最低 0%）。台股質押全期用固定利率，實際利率會隨央行與券商方案變動。';
   } else {
-    for (const c of ['USD', 'CHF', 'JPY', 'MIX']) {
+    for (const c of ['USD', 'CHF', 'JPY', 'MIX', 'LOW']) {
       const oo = c === st.ccy ? o : E.run(data, params({ loanCcy: c }));
-      rows.push(rowOf(c === 'MIX' ? '瑞郎日圓各半' : `${CCY_NAME[c]}借款`, oo, c === st.ccy));
+      rows.push(rowOf(c === 'MIX' ? '瑞郎日圓各半' : c === 'LOW' ? `最低利率幣別（換 ${oo.nSwitch} 次）` : `${CCY_NAME[c]}借款`, oo, c === st.ccy));
       extraSets.push({ c, o: oo });
     }
     $('cmpTitle').textContent = '借款幣別比較';
@@ -244,8 +248,8 @@ function compute() {
   if (tw) { sets.push({ label: `質押 ${p.lev.toFixed(2)}x`, data: idx.map(k => o.twr[k]), borderColor: COLORS.lev, borderWidth: 2 }); leg.push(`<span><i style="background:${COLORS.lev}"></i>質押 ${p.lev.toFixed(2)}x</span>`); }
   else for (const s of extraSets) {
     const me = s.c === st.ccy;
-    sets.push({ label: s.c === 'MIX' ? '瑞郎日圓各半' : `${CCY_NAME[s.c]}借款`, data: idx.map(k => s.o.twr[k]), borderColor: COLORS[s.c], borderWidth: me ? 2.2 : 1.2, borderDash: me ? [] : [4, 3] });
-    leg.push(`<span><i style="background:${COLORS[s.c]}"></i>${s.c === 'MIX' ? '瑞郎日圓各半' : CCY_NAME[s.c] + '借款'} ${p.lev.toFixed(2)}x${me ? '（選取）' : ''}</span>`);
+    sets.push({ label: s.c === 'MIX' ? '瑞郎日圓各半' : s.c === 'LOW' ? '最低利率幣別' : `${CCY_NAME[s.c]}借款`, data: idx.map(k => s.o.twr[k]), borderColor: COLORS[s.c], borderWidth: me ? 2.2 : 1.2, borderDash: me ? [] : [4, 3] });
+    leg.push(`<span><i style="background:${COLORS[s.c]}"></i>${s.c === 'MIX' || s.c === 'LOW' ? CCY_NAME[s.c] : CCY_NAME[s.c] + '借款'} ${p.lev.toFixed(2)}x${me ? '（選取）' : ''}</span>`);
   }
   if (evMap.size) { sets.push(eventSet(idx, evMap, k => o.twr[k], evLabel)); leg.push(`<span><i style="background:${COLORS.coral};width:9px;height:9px;border-radius:50%"></i>${evLabel} ${evMap.size} 次</span>`); }
   $('eqLegend').innerHTML = leg.join('');
@@ -294,15 +298,15 @@ function compute() {
       const base = q.vals.find(v => v != null), me = LEGS(st.ccy).includes(q.c), last = [...q.vals].reverse().find(v => v != null);
       if (base == null) continue;
       if (mode === 'raw' && q.c !== 'TWD' && !me) continue;  // 實際匯率：USD/TWD（左軸）＋借款幣別（右軸）
-      if (mode === 'raw' && st.ccy === 'MIX' && q.c === 'TWD') continue; // 各半：USD/CHF（左軸）＋USD/JPY（右軸）
+      if (mode === 'raw' && (st.ccy === 'MIX' || st.ccy === 'LOW') && q.c === 'TWD') continue; // 各半：USD/CHF（左軸）＋USD/JPY（右軸）
       const chg = last / base - 1;
       sets.push({ label: q.name, data: mode === 'idx' ? q.vals.map(v => v == null ? null : v / base * 100) : q.vals, raw: q.vals, base,
-        borderColor: q.col, borderWidth: me ? 2.2 : 1.3, borderDash: q.c === 'TWD' || me ? [] : [4, 3], yAxisID: mode === 'raw' && (st.ccy === 'MIX' ? q.c === 'JPY' : q.c !== 'TWD') ? 'y2' : 'y' });
+        borderColor: q.col, borderWidth: me ? 2.2 : 1.3, borderDash: q.c === 'TWD' || me ? [] : [4, 3], yAxisID: mode === 'raw' && (st.ccy === 'MIX' || st.ccy === 'LOW' ? q.c === 'JPY' : q.c !== 'TWD') ? 'y2' : 'y' });
       leg.push(`<span><i style="background:${q.col}"></i>${q.name} ${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(1)}%${me ? '（借款幣別）' : ''}</span>`);
     }
     $('fxLegend').innerHTML = leg.join('');
-    const loan = st.ccy === 'USD' ? '借美元沒有匯率風險；' : st.ccy === 'MIX' ? '借瑞郎＋日圓時，USD/CHF、USD/JPY 下跌＝該幣別升值＝換成美元的借款變多，兩者常同向但幅度不同；' : `借${CCY_NAME[st.ccy]}時，USD/${st.ccy} 下跌＝${CCY_NAME[st.ccy]}升值＝換成美元的借款變多；`;
-    $('fxSub').textContent = `${loan}USD/TWD 影響台幣計價的淨值。${mode === 'idx' ? '起點＝100。' : st.ccy === 'USD' ? '' : st.ccy === 'MIX' ? 'USD/CHF 用左軸、USD/JPY 用右軸（實際匯率模式不畫 USD/TWD）。' : `USD/TWD 用左軸、USD/${st.ccy} 用右軸。`}${pairs[0].vals[0] == null ? '台幣匯率資料自 2014 年起。' : ''}`;
+    const loan = st.ccy === 'USD' ? '借美元沒有匯率風險；' : st.ccy === 'LOW' ? '最低利率幣別：借瑞郎或日圓的期間，USD/CHF、USD/JPY 下跌＝借款變重（見下方換幣紀錄）；' : st.ccy === 'MIX' ? '借瑞郎＋日圓時，USD/CHF、USD/JPY 下跌＝該幣別升值＝換成美元的借款變多，兩者常同向但幅度不同；' : `借${CCY_NAME[st.ccy]}時，USD/${st.ccy} 下跌＝${CCY_NAME[st.ccy]}升值＝換成美元的借款變多；`;
+    $('fxSub').textContent = `${loan}USD/TWD 影響台幣計價的淨值。${mode === 'idx' ? '起點＝100。' : st.ccy === 'USD' ? '' : st.ccy === 'MIX' || st.ccy === 'LOW' ? 'USD/CHF 用左軸、USD/JPY 用右軸（實際匯率模式不畫 USD/TWD）。' : `USD/TWD 用左軸、USD/${st.ccy} 用右軸。`}${pairs[0].vals[0] == null ? '台幣匯率資料自 2014 年起。' : ''}`;
     lineChart('cFx', labels, sets, {
       scales: mode === 'idx' ? { y: { ticks: { callback: v => v.toFixed(0) }, grid: { color: COLORS.grid } } }
         : { y: { ticks: { callback: v => v.toFixed(2) }, grid: { color: COLORS.grid } }, y2: { position: 'right', display: st.ccy !== 'USD', ticks: { callback: v => st.ccy === 'CHF' ? v.toFixed(2) : v.toFixed(0) }, grid: { display: false } } },
@@ -340,14 +344,15 @@ function compute() {
     ya.map((y, i) => { const part = y.n < 200; const d = y.ret - yb[i].ret; return `<tr><td>${y.year}${part ? '*' : ''}</td><td class="${yb[i].ret < 0 ? 'neg' : ''}">${pct(yb[i].ret)}</td><td class="${y.ret < 0 ? 'neg' : ''}">${pct(y.ret)}${bar(y.ret, COLORS.lev)}</td><td class="${d < 0 ? 'neg' : ''}">${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}</td></tr>`; }).reverse().join('') + '</tbody>';
 
   // 成本圖與事件
-  $('costSub').textContent = tw ? '累計利息與交易成本（左軸，台幣）與借款利率（右軸）。' : `累計利息與借款匯率損益（左軸，${ccy}）與${st.ccy === 'MIX' ? '瑞郎日圓加權平均' : CCY_NAME[st.ccy]}借款利率（右軸）。`;
+  $('costSub').textContent = tw ? '累計利息與交易成本（左軸，台幣）與借款利率（右軸）。' : `累計利息與借款匯率損益（左軸，${ccy}）與${st.ccy === 'MIX' ? '瑞郎日圓加權平均' : st.ccy === 'LOW' ? '當時持有幣別的' : CCY_NAME[st.ccy]}借款利率（右軸）。${o.cc ? `借款幣別切換 ${o.nSwitch} 次，每次換匯成本計入交易成本。` : ''}`;
   const cs = [{ label: '累計利息', data: idx.map(k => -o.cumInt[k]), borderColor: COLORS.coral, yAxisID: 'y' }];
   if (tw) cs.push({ label: '累計交易成本', data: idx.map(k => -o.cumCost[k]), borderColor: COLORS.bh, yAxisID: 'y' });
   else cs.push({ label: '匯率損益', data: idx.map(k => o.cumFx[k]), borderColor: COLORS[st.ccy] === COLORS.lev ? COLORS.JPY : COLORS[st.ccy], yAxisID: 'y' });
   cs.push({ label: '借款利率', data: idx.map(k => o.rate[k]), borderColor: COLORS.USD, borderDash: [4, 3], borderWidth: 1.2, yAxisID: 'y2' });
   lineChart('cCost', labels, cs, { scales: { y: { ticks: { callback: v => money(v) }, grid: { color: COLORS.grid } }, y2: { position: 'right', ticks: { callback: v => v.toFixed(1) + '%' }, grid: { display: false } } },
     tip: c => c.dataset.yAxisID === 'y2' ? ` 借款利率：${c.parsed.y.toFixed(2)}%` : ` ${c.dataset.label}：${money(c.parsed.y)}` });
-  $('events').innerHTML = o.events.length ? o.events.map(e => `<div><b>${ymd(e.day)}</b>${esc(e.note)}</div>`).join('') : '<div>這段期間沒有觸發追繳或強制減碼。</div>';
+  const evs = [...o.events, ...(o.switches || []).map(w => ({ day: w.day, note: `借款幣別 ${CCY_NAME[w.from]} → ${CCY_NAME[w.to]}（${w.rFrom.toFixed(2)}% → ${w.rTo.toFixed(2)}%）` }))].sort((x, y) => x.day - y.day);
+  $('events').innerHTML = evs.length ? evs.map(e => `<div><b>${ymd(e.day)}</b>${esc(e.note)}</div>`).join('') : '<div>這段期間沒有觸發追繳或強制減碼。</div>';
 }
 
 
@@ -388,10 +393,12 @@ function shock(st0, s, f, dr, months, p, tw) {
   const sell = E1 > 0 && lev > L ? (A1 - L * E1) / (1 - L * sc) : 0;
   return { A1, D1, E1, mrPct, eqPct, lev, status, sCall, cash, sell, chg: E1 / st0.E - 1 };
 }
-function stress(p, o, tw) {
+function stress(p0, o, tw) {
+  // 最低利率幣別：衝擊套在回測最後一天持有的借款幣別
+  const lowC = p0.loanCcy === 'LOW' && o.cc ? o.legCcy[o.cc[o.n - 1]] : null, p = lowC ? { ...p0, loanCcy: lowC } : p0;
   const n = o.n, fxLoan = !tw && p.loanCcy !== 'USD';
   $('sFxBox').classList.toggle('hide', !fxLoan);
-  $('sFxLbl').textContent = p.loanCcy === 'MIX' ? '瑞郎、日圓同步升值 %' : '融資貨幣升值 %';
+  $('sFxLbl').textContent = p.loanCcy === 'MIX' ? '瑞郎、日圓同步升值 %' : lowC ? `目前借款幣別（${CCY_NAME[lowC]}）升值 %` : '融資貨幣升值 %';
   setSeg('sFromSeg', 'f', st.sFrom || 'target');
   const rNow = o.rate[n - 1];
   let st0;
@@ -427,8 +434,9 @@ function stress(p, o, tw) {
 
   // 歷史事件重演（含資料期間最大回撤）
   const a = data.assets[st.asset], first = a.d[0], last = a.d[a.d.length - 1];
-  const legs = fxLoan ? LEGS(p.loanCcy) : [];
-  const ev = EVENTS.filter(e => e[3] === 'eq' || (fxLoan && e[4].some(c => legs.includes(c))))
+  const fxLoanH = !tw && p0.loanCcy !== 'USD', LOWH = p0.loanCcy === 'LOW';
+  const legs = fxLoanH ? LEGS(p0.loanCcy) : [];
+  const ev = EVENTS.filter(e => e[3] === 'eq' || (fxLoanH && e[4].some(c => legs.includes(c))))
     .map(([nm, s0, e0, g]) => [nm, toDay(s0), toDay(e0), g]).filter(([, s0, e0]) => s0 >= first && e0 <= last);
   { // 1x 序列的最大回撤期間
     const full = E.run(data, params({ start: first, end: last, lev: 1 }));
@@ -443,23 +451,31 @@ function stress(p, o, tw) {
     const k = oo.n - 1, mm = E.metrics(oo.days, oo.twr);
     let worst = Infinity, maxLev = 0; for (let j = 0; j < oo.n; j++) { if (oo.mr[j] < worst) worst = oo.mr[j]; if (isFinite(oo.lev[j]) && oo.lev[j] > maxLev) maxLev = oo.lev[j]; }
     let fxc = null, fxMax = null;
-    if (fxLoan) { // 借款幣別兌美元：期末變化、期間內（相對起點）最大升幅；各半＝兩幣別平均
+    if (fxLoanH && LOWH) { // 最低利率幣別：依每天實際持有的幣別累積匯率變化（持有美元的日子不變）
+      let x = 1; fxc = 0; fxMax = 0;
+      for (let j = 1; j < oo.n; j++) {
+        const c = oo.legCcy[oo.cc[j - 1]];
+        if (c !== 'USD') x *= data.fx[c][fxIdx(oo.days[j])] / data.fx[c][fxIdx(oo.days[j - 1])];
+        fxMax = Math.max(fxMax, x - 1);
+      }
+      fxc = x - 1;
+    } else if (fxLoanH) { // 借款幣別兌美元：期末變化、期間內（相對起點）最大升幅；各半＝兩幣別平均
       const i0 = fxIdx(s0), i1 = fxIdx(e0), chg = i => legs.reduce((t, c) => t + (data.fx[c][i] / data.fx[c][i0] - 1) / legs.length, 0);
       fxc = chg(i1); fxMax = 0; for (let i = i0; i <= i1; i++) fxMax = Math.max(fxMax, chg(i));
     }
     return { nm, g, s0, e0, lr: oo.twr[k] / oo.twr[0] - 1, br: oo.bh[k] / oo.bh[0] - 1, mdd: mm.mdd, worst, maxLev, calls: oo.calls, dead: oo.dead, fxc, fxMax };
   }).filter(Boolean);
-  const cn = p.loanCcy === 'MIX' ? '瑞郎日圓平均' : CCY_NAME[p.loanCcy];
-  const nc = 6 + (fxLoan ? 2 : 0);
-  const hHead = `<thead><tr><th rowspan="2">事件<br><span class="hint">期間</span></th><th rowspan="2" title="標的本身（不借款）在事件期間的報酬">標的報酬<br><span class="hint">不借款</span></th><th colspan="4">目前的槓桿設定</th>${fxLoan ? `<th colspan="2">${cn}兌美元<br><span class="hint">＋＝升值，借款變重</span></th>` : ''}</tr>`
+  const cn = p0.loanCcy === 'MIX' ? '瑞郎日圓平均' : LOWH ? '持有的借款幣別' : CCY_NAME[p0.loanCcy];
+  const nc = 6 + (fxLoanH ? 2 : 0);
+  const hHead = `<thead><tr><th rowspan="2">事件<br><span class="hint">期間</span></th><th rowspan="2" title="標的本身（不借款）在事件期間的報酬">標的報酬<br><span class="hint">不借款</span></th><th colspan="4">目前的槓桿設定</th>${fxLoanH ? `<th colspan="2">${cn}兌美元<br><span class="hint">＋＝升值，借款變重</span></th>` : ''}</tr>`
     + `<tr><th title="依目前設定，事件開始日以目標槓桿進場，到結束日的報酬">報酬</th><th title="事件期間淨值從高點的最大跌幅">最大回撤</th>`
     + `<th title="${tw ? '事件期間維持率（擔保品市值 ÷ 借款）的最低點；低於追繳線會強制減碼' : '事件期間實際槓桿（持股 ÷ 淨值，含匯率影響）的最高點'}">${tw ? '最低維持率' : '最高實際槓桿'}</th><th title="事件期間觸發追繳／強制減碼的次數">追繳次數</th>`
-    + (fxLoan ? `<th title="事件結束日相對開始日">期末</th><th title="事件期間內相對開始日的最大升幅">期間最大</th>` : '') + `</tr></thead>`;
+    + (fxLoanH ? `<th title="事件結束日相對開始日">期末</th><th title="事件期間內相對開始日的最大升幅">期間最大</th>` : '') + `</tr></thead>`;
   const row = r => `<tr><td title="${ymd(r.s0)} → ${ymd(r.e0)}">${esc(r.nm)}<br><span class="hint">${ymd(r.s0)} → ${ymd(r.e0)}</span></td><td class="${r.br < 0 ? 'neg' : ''}">${pct(r.br)}</td><td class="${r.lr < 0 ? 'neg' : ''}">${r.dead ? '歸零' : pct(r.lr)}</td><td class="neg">${pct(r.mdd)}</td><td>${tw ? (isFinite(r.worst) ? (r.worst * 100).toFixed(0) + '%' : '—') : r.maxLev.toFixed(2) + 'x'}</td><td class="${r.calls ? 'neg' : ''}">${r.calls}</td>`
-    + (fxLoan ? `<td class="${r.fxc > 0 ? 'neg' : ''}">${r.fxc > 0 ? '+' : ''}${(r.fxc * 100).toFixed(1)}%</td><td class="${r.fxMax > 0.005 ? 'neg' : ''}">+${(r.fxMax * 100).toFixed(1)}%</td>` : '') + `</tr>`;
+    + (fxLoanH ? `<td class="${r.fxc > 0 ? 'neg' : ''}">${r.fxc > 0 ? '+' : ''}${(r.fxc * 100).toFixed(1)}%</td><td class="${r.fxMax > 0.005 ? 'neg' : ''}">+${(r.fxMax * 100).toFixed(1)}%</td>` : '') + `</tr>`;
   const grp = (g, title) => { const rr = rows.filter(r => r.g === g); return rr.length ? `<tr class="grp"><td colspan="${nc}">${title}</td></tr>` + rr.map(row).join('') : ''; };
-  const fxNote = !fxLoan ? `<tr class="grp"><td colspan="${nc}">匯率事件：${tw ? '台股質押借台幣' : '借美元'}，沒有借款匯率風險，不列出</td></tr>` : '';
-  const body = grp('eq', '股市事件（以指數高低點界定）') + grp('fx', `匯率事件（以${cn}兌美元低點到高點界定）`) + fxNote;
+  const fxNote = !fxLoanH ? `<tr class="grp"><td colspan="${nc}">匯率事件：${tw ? '台股質押借台幣' : '借美元'}，沒有借款匯率風險，不列出</td></tr>` : '';
+  const body = grp('eq', '股市事件（以指數高低點界定）') + grp('fx', `匯率事件（以${LOWH ? '瑞郎或日圓' : cn}兌美元低點到高點界定）`) + fxNote;
   $('tHist').innerHTML = hHead + '<tbody>' + (rows.length ? body : `<tr><td colspan="${nc}">這個標的的資料期間內沒有收錄的事件。</td></tr>`) + '</tbody>';
 }
 $('sFromSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.sFrom = b.dataset.f; schedule(); });
@@ -470,12 +486,12 @@ let last = null;
 const EX_CHECKS = ['exBh', 'exNav', 'exLev', 'exMr', 'exRate'];
 const RATE_MODE = { pro: 'IBKR Pro 分級（基準＋分級利差，基準負值以 0 計）', lite: 'IBKR Lite（基準＋2.5%）', manual: '自訂利差' };
 const INT_MODE = { cap: '不還，到期併入借款（買借死）', sell: '到期賣股付息', cash: '到期用外部現金付息' };
-const BENCH = { USD: '聯準會目標利率中點', CHF: 'SNB 政策利率', JPY: 'BOJ 政策利率', MIX: 'SNB 與 BOJ 政策利率（各自計息）' };
+const BENCH = { USD: '聯準會目標利率中點', CHF: 'SNB 政策利率', JPY: 'BOJ 政策利率', MIX: 'SNB 與 BOJ 政策利率（各自計息）', LOW: '聯準會目標利率中點、SNB、BOJ 政策利率（取最低）' };
 function localStamp() { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; }
 function bandText(tw) { const A = +$('bandA').value, B = +$('bandB').value; return tw ? `維持率 ${Math.min(A, B)}–${Math.max(A, B)}%` : `槓桿 ${Math.min(A, B)}–${Math.max(A, B)}x`; }
 function autoName(p, tw) {
   const code = st.asset === 'CUSTOM' ? 'Custom' : st.asset === 'TAIL' ? 'Strategic Tail Risk' : st.asset;
-  const loan = tw ? (p.twRateMode === 'hist' ? `質押元大歷年${p.twTier === 'lim' ? '限定' : '精選'}` : `質押${p.twRate}%`) : `${p.loanCcy === 'MIX' ? 'CHF+JPY各半' : p.loanCcy}融資${p.rateMode === 'pro' ? 'Pro' : p.rateMode === 'lite' ? 'Lite' : '+' + p.spread.CHF + '%'}`;
+  const loan = tw ? (p.twRateMode === 'hist' ? `質押元大歷年${p.twTier === 'lim' ? '限定' : '精選'}` : `質押${p.twRate}%`) : `${p.loanCcy === 'MIX' ? 'CHF+JPY各半' : p.loanCcy === 'LOW' ? '最低利率幣別' : p.loanCcy}融資${p.rateMode === 'pro' ? 'Pro' : p.rateMode === 'lite' ? 'Lite' : '+' + p.spread.CHF + '%'}`;
   const reb = p.reb === 'band' ? (tw ? `區間${Math.min(+$('bandA').value, +$('bandB').value)}-${Math.max(+$('bandA').value, +$('bandB').value)}%` : `區間${Math.min(+$('bandA').value, +$('bandB').value)}-${Math.max(+$('bandA').value, +$('bandB').value)}x`) : REB_NAME[p.reb];
   const im = p.intMode === 'cap' ? '' : p.intMode === 'sell' ? ' 賣股付息' : ' 外部付息';
   return `${code} ${p.lev.toFixed(2)}x ${loan} ${reb}${im}${p.report === 'TWD' && !tw ? ' TWD' : ''}`;
@@ -491,7 +507,7 @@ function settingsRows() {
     ['回測期間', `${ymd(o.days[0])} → ${ymd(o.days[n - 1])}（${n} 個交易日）`],
     ...(() => { const ex = exportSeries(), k = ex.days.length; return k && (ex.days[0] !== o.days[0] || k !== n) ? [['輸出期間', `${ymd(ex.days[0])} → ${ymd(ex.days[k - 1])}（${k} 個台股交易日；進場時的持倉狀態延續自回測起點）`]] : []; })(),
     ['目標槓桿', `${p.lev.toFixed(2)}x` + (tw && p.lev > 1 ? `（維持率 ${(p.lev / (p.lev - 1) * 100).toFixed(0)}%）` : !tw && p.lev > 1 ? `（權益比 ${(100 / p.lev).toFixed(1)}%）` : '')],
-    ['借款方式', tw ? '元大證金質押' : p.loanCcy === 'MIX' ? 'IB 外幣融資，瑞郎（CHF）與日圓（JPY）各借一半（每次借還款調回各半）' : `IB 外幣融資，借 ${CCY_NAME[p.loanCcy]}（${p.loanCcy}）`],
+    ['借款方式', tw ? '元大證金質押' : p.loanCcy === 'MIX' ? 'IB 外幣融資，瑞郎（CHF）與日圓（JPY）各借一半（每次借還款調回各半）' : p.loanCcy === 'LOW' ? `IB 外幣融資，借美元、瑞郎、日圓中利率最低的幣別（新幣別至少便宜 ${p.swMin} 個百分點才整筆換過去，換匯成本 ${p.fxCost}%；期間切換 ${o.nSwitch} 次）` : `IB 外幣融資，借 ${CCY_NAME[p.loanCcy]}（${p.loanCcy}）`],
     ['借款利率', tw ? (p.twRateMode === 'hist' ? `元大證金歷年專案利率（${p.twTier === 'lim' ? '限定' : '精選'}標的；2021 年以前依央行重貼現率推估；現行 ${twNow(p.twTier, 1e9).toFixed(2)}%）` : `固定年利率 ${p.twRate}%`) : `${RATE_MODE[p.rateMode]}；基準＝${BENCH[p.loanCcy]}${p.rateMode === 'manual' ? `；利差 +${p.spread.CHF}%` : ''}`],
     ['平均借款利率', `${(rs / n).toFixed(3)}%`],
     ['付息方式', `${INT_MODE[p.intMode]}；${tw ? `每 ${p.intCycle} 個月結算` : 'IB 每月入帳'}`],

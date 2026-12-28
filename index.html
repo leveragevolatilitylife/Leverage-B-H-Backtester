@@ -158,10 +158,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <div class="f"><label for="callMR">追繳維持率 %</label><input type="number" id="callMR" step="1" value="140"><span class="hint">收盤維持率低於此值，即賣股還款回到目標槓桿。</span></div>
     </div>
     <div id="usLoan">
-      <div class="f"><span class="lbl">借款幣別</span><div class="seg" id="ccySeg"><button data-c="USD">美元</button><button data-c="CHF">瑞郎</button><button data-c="JPY">日圓</button><button data-c="MIX" title="瑞郎、日圓各借一半">瑞日各半</button></div></div>
+      <div class="f"><span class="lbl">借款幣別</span><div class="seg" id="ccySeg"><button data-c="USD">美元</button><button data-c="CHF">瑞郎</button><button data-c="JPY">日圓</button><button data-c="MIX" title="瑞郎、日圓各借一半">瑞日各半</button><button data-c="LOW" title="美元、瑞郎、日圓中利率最低的幣別">最低利率</button></div></div>
       <div class="f"><label for="rateMode">融資利率</label>
         <select id="rateMode"><option value="pro" selected>IBKR Pro 分級（自動）</option><option value="lite">IBKR Lite（基準 +2.5%）</option><option value="manual">自訂利差</option></select>
         <span class="hint" id="rateHint"></span></div>
+      <div class="row2 hide" id="lowBox">
+        <div class="f"><label for="swMin">換幣門檻（百分點）</label><input type="number" id="swMin" step="0.05" min="0" value="0.1"></div>
+        <div class="f"><label for="fxCost">換匯成本 %</label><input type="number" id="fxCost" step="0.01" min="0" value="0.02"></div>
+      </div>
       <div class="f" id="spreadBox"><label for="spread">利差（基準利率 + %）</label><input type="number" id="spread" step="0.05" value="1.5"></div>
       <div class="f"><label for="mm">維持保證金 %（權益 ÷ 市值）</label><input type="number" id="mm" step="1" value="25"><span class="hint" id="mmHint"></span></div>
     </div>
@@ -433,6 +437,7 @@ details[open] summary::before{content:'− '}
         <li><b>基準利率的近似：</b>IB 實際用美元 Fed Funds Effective、瑞郎 SARON 與 IB 自算的日圓基準。這裡用聯準會目標區間中點、SNB 與 BOJ 政策利率代替，平時差距多在 0.1 個百分點以內。</li>
         <li><b>匯率：</b>外幣借款以外幣記帳，每日依匯率換算成美元；借款幣別升值＝債務變重，計入匯率損益。</li>
         <li><b>元大證金質押利率：</b>預設用歷年專案利率，整筆借款都依當天適用的利率計息（合約規定已借部位隨公告利率浮動）。0050、00713、2330 用精選標的利率，2546 用限定標的利率，也可以手動選。2021 年以前沒有公告紀錄，用央行重貼現率加 0.175% 推估；只知道區間、不知道生效日的段落，生效日取央行調息後的下一個季初。利率表：<span id="twRateTable"></span></li>
+        <li><b>最低利率幣別：</b>每天比較美元、瑞郎、日圓的借款利率（含 IBKR 分級，依目前借款餘額），新幣別比目前便宜至少「換幣門檻」個百分點時，把借款整筆換到新幣別，換匯成本按借款市值計入交易成本；應計利息留在原幣別，到付息日結清。同利率時（例如瑞郎、日圓基準都是負利率、以 0 計）選基準利率較低的幣別，之後不因同利率而換。換幣是在收盤後依當天公告的利率決定，不考慮利率預期或匯率。壓力測試的匯率衝擊套在回測最後一天持有的幣別；歷史事件的匯率欄依每天實際持有的幣別累積。</li>
         <li><b>瑞郎日圓各半：</b>借款市值一半借瑞郎、一半借日圓，兩筆各自計息、各自依餘額套用分級利差；每次借款或還款（建倉、再平衡、強制減碼）都把兩筆調回各半，之間各自隨匯率漂移。壓力測試假設兩者同幅度升值，歷史事件欄顯示兩者升值幅度的平均。</li>
         <li><b>股利：</b>台股用實際除息金額（除息日入帳）；美股用估計殖利率扣預扣稅後逐日均攤。可選再投入或先還款。</li>
         <li><b>追繳：</b>台股看維持率＝市值÷借款（L 倍對應 L/(L−1)）；美股看權益比＝權益÷市值。收盤跌破門檻就賣股還款，回到目標槓桿，並計賣出成本。盤中跌破不會被看到，實際追繳可能更早發生。</li>

@@ -72,7 +72,9 @@
     const fxd = data.fx.d;
     const twdOf = makeAsof(fxd, data.fx.TWD.map((v, i, arr) => v == null ? null : v));
     // 借款可以分成多個幣別（'MIX'＝瑞郎、日圓各半）：每個幣別各自記帳、計息、換匯；每次借還款都把各幣別調回目標比例
-    const legs = (p.loanCcy === 'MIX' ? [['CHF', 0.5], ['JPY', 0.5]] : [[p.loanCcy, 1]]).map(([c, w]) => ({
+    // 'LOW'＝美元、瑞郎、日圓三者中借款利率最低的幣別（依當天利率與目前借款餘額的分級；同利率時不換，換幣時借款整筆換匯）
+    const LOW = p.loanCcy === 'LOW';
+    const legs = (p.loanCcy === 'MIX' ? [['CHF', 0.5], ['JPY', 0.5]] : LOW ? [['USD', 0], ['CHF', 0], ['JPY', 0]] : [[p.loanCcy, 1]]).map(([c, w]) => ({
       c, w, fxOf: c === 'TWD' || c === 'USD' ? () => 1 : makeAsof(fxd, data.fx[c]), bm: c === 'TWD' ? null : makeRate(data.rates[c]),
     }));
     // 外幣借款利率：
@@ -134,7 +136,19 @@
       }
       setPrin(P);
     };
+    const fxSw = (p.fxCost ?? 0.02) / 100; // 換幣成本（借款市值的 %）：IB 換匯手續費約 0.002%＋買賣價差
+    let act = -1, switches = 0, cumSw = 0;
+    const pickLow = (d, P) => { // 回傳利率最低的幣別索引；同利率時選基準利率較低者
+      let best = -1, br = Infinity, bb = Infinity;
+      legs.forEach((g, j) => {
+        const r = legRate(g, d, P / g.fx), b = g.bm(d);
+        if (r < br - 1e-6 || (Math.abs(r - br) <= 1e-6 && (j === act || (best !== act && b < bb)))) { best = j; br = r; bb = b; }
+      });
+      if (act >= 0 && legRate(legs[act], d, P / legs[act].fx) - br < Math.max(1e-6, p.swMin ?? 0.1)) return act; // 至少便宜 swMin 個百分點才換（預設 0.1）
+      return best;
+    };
     const extra = A - cap;
+    if (LOW) { act = pickLow(s.days[i0], extra); legs[act].w = 1; }
     setPrin(extra);
     A -= extra * bc;
     let cumInt = 0, cumFx = 0, cumCost = extra * bc, cumDiv = 0, cumExt = 0, calls = 0, rebs = 0, pays = 0;
@@ -142,14 +156,15 @@
     const n = i1 - i0 + 1;
     const out = { days: new Int32Array(n), eq: new Float64Array(n), twr: new Float64Array(n), A: new Float64Array(n), D: new Float64Array(n),
       lev: new Float64Array(n), mr: new Float64Array(n), rate: new Float32Array(n), bh: new Float64Array(n),
-      cumInt: new Float64Array(n), cumFx: new Float64Array(n), cumCost: new Float64Array(n), cumExt: new Float64Array(n), events: [], flows: [] };
+      cumInt: new Float64Array(n), cumFx: new Float64Array(n), cumCost: new Float64Array(n), cumExt: new Float64Array(n), events: [], flows: [],
+      cc: LOW ? new Int8Array(n) : null, switches: [] };
     let bh = cap, twr = cap, prevE = cap;
     const eqNow = () => A - prin() - accB();
     const rec = (k, d) => {
       const P = prin(), D = P + accB(), E = A - D;
       out.days[k] = d; out.eq[k] = E; out.twr[k] = twr; out.A[k] = A; out.D[k] = D; out.bh[k] = bh;
       out.lev[k] = E > 0 ? A / E : Infinity; out.mr[k] = P > 1e-12 ? A / P : Infinity;
-      out.rate[k] = rateNow(d); out.cumInt[k] = cumInt; out.cumFx[k] = cumFx; out.cumCost[k] = cumCost; out.cumExt[k] = cumExt;
+      out.rate[k] = rateNow(d); if (out.cc) out.cc[k] = act; out.cumInt[k] = cumInt; out.cumFx[k] = cumFx; out.cumCost[k] = cumCost; out.cumExt[k] = cumExt;
     };
     out.flows.push([s.days[i0], -cap]);
     rec(0, s.days[i0]);
@@ -181,6 +196,16 @@
         cumFx -= (g.Dl + g.acc) * (fxNew - g.fx);
         cumInt += intLoan * fxNew;
         g.fx = fxNew;
+      }
+      // 2b) 最低利率幣別：利率排序改變就把借款整筆換到新幣別（應計利息留在原幣別，到付息日結清）
+      if (LOW && !dead) {
+        const P = prin(), j = pickLow(d, P);
+        if (j !== act) {
+          const from = legs[act].c, rf = legRate(legs[act], d, legs[act].Dl), c = P * fxSw;
+          legs[act].w = 0; legs[j].w = 1; act = j;
+          setPrin(P + c); cumCost += c; cumSw += c; switches++;
+          out.switches.push({ day: d, k, from, to: legs[j].c, rFrom: rf, rTo: legRate(legs[j], d, legs[j].Dl) });
+        }
       }
       // 3) 標的漲跌與股利
       A *= 1 + s.pr[i];
@@ -241,7 +266,7 @@
     }
     out.flows.push([s.days[i1], out.eq[n - 1]]);
     out.n = n; out.calls = calls; out.rebs = rebs; out.pays = pays; out.cumDiv = cumDiv; out.dead = dead; out.cap = cap;
-    out.ccy = s.ccy;
+    out.ccy = s.ccy; out.nSwitch = switches; out.legCcy = legs.map(g => g.c);
     // 換算台幣
     if (p.report === 'TWD' && s.ccy === 'USD') {
       const conv = (arr) => { for (let k = 0; k < n; k++) { const t = twdOf(out.days[k]); arr[k] = arr[k] * t; } };
